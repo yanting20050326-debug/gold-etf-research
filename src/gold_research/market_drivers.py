@@ -246,7 +246,9 @@ def _call_gemini_with_search(api_key: str, prompt: str) -> dict:
         json={"contents": [{"parts": [{"text": prompt}]}], "tools": [{"google_search": {}}]},
         timeout=NEWS_TIMEOUT_SECONDS,
     )
-    response.raise_for_status()
+    if not response.ok:
+        # 把 Google 的錯誤說明帶進日誌（例如額度種類），才分得出「太頻繁」還是「免費版不含搜尋」。
+        raise ValueError(f"HTTP {response.status_code}: {response.text[:400]}")
     return response.json()
 
 
