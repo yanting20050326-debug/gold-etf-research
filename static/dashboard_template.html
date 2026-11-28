@@ -394,6 +394,8 @@ function entryAmounts(plan, left, cap) {
     }
     if (extraEach) {
       result.extraGrams = Math.max(1, Math.floor(extraEach / price));
+      // 每次分到的錢買不到 1 公克：照最低 1 公克算，實際會超過預留的加碼預算
+      if (extraEach < price) result.extraShort = extraEach;
       result.extraGramAmount = result.extraGrams * price;
     }
   } else if (price > 0 && extraEach) {
@@ -646,6 +648,7 @@ function renderExtraBox(plan, left, cap) {
       textContent:
         SHORT_NAMES[plan.code] + " 現價 " + fmtPrice(st.price, st.target) + "，布林下緣 " + fmtPrice(st.lower, st.target) + "。已加碼 " + st.used + "／" + EXTRA_RULE.tranches + " 次" +
         (st.used >= EXTRA_RULE.tranches ? "，加碼預算已用完。" : "，每次 " + extraEachText(a) + "。") +
+        (a.extraShort ? "⚠ 加碼預算不足 1 公克，照最低 1 公克加碼會超出預留金額，建議提高加碼比例或上限。" : "") +
         (st.below && !st.gapOk ? "距離上次加碼才 " + st.daysSince + " 天，依計畫要隔 10 個交易日（約 14 天）。" : "") +
         (st.ready ? "依你的計畫，這是可以加碼的時候；要不要做由你決定。" : ""),
     })
@@ -2092,6 +2095,7 @@ function updatePlanOutputs() {
       opt[1] + head + (isTbb ? TBB_DCA_NOTE : "") +
       (amounts.extraPct
         ? "另保留 " + amounts.extraPct + "% 在下跌時加碼（還剩 " + money(amounts.extraLeft) + "）：收盤跌破布林下緣時加碼一次 " + extraEachText(amounts) +
+          (amounts.extraShort ? "（⚠ 加碼預算不足 1 公克：每次只分到約 " + money(amounts.extraShort) + "，照最低 1 公克加碼會超出預留金額，建議提高加碼比例或上限）" : "") +
           "，最多 3 次、兩次至少隔 10 個交易日；最後一期還沒用完的一起補投。回測顯示這比隨便加碼好，但整體報酬和全部定期定額差不多。"
         : opt[2] > 1 ? "分批是為了降低懊悔，不是為了賺更多。" : "");
   }

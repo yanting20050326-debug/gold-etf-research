@@ -120,7 +120,13 @@ export function calcPositionPlan(site, args) {
               // 單筆加碼：存摺講整數公克、ETF 講股數，都附實際金額（不再列預留金額，避免兩個數字混淆）
               ...(price > 0
                 ? code === "TBBGOLD"
-                  ? { 每次加碼公克: Math.max(1, Math.floor(extraEach / price)), 每次加碼實際金額: round(Math.max(1, Math.floor(extraEach / price)) * price) }
+                  ? {
+                      每次加碼公克: Math.max(1, Math.floor(extraEach / price)),
+                      每次加碼實際金額: round(Math.max(1, Math.floor(extraEach / price)) * price),
+                      ...(extraEach < price
+                        ? { 加碼預算不足1公克: `每次只分到約 ${round(extraEach)} 元，照最低 1 公克加碼會超出預留金額，建議提高加碼比例或上限` }
+                        : {}),
+                    }
                   : { 每次加碼股數: Math.max(1, Math.floor(extraEach / price)), 每次加碼實際金額: round(Math.max(1, Math.floor(extraEach / price)) * price) }
                 : { 每次加碼約金額: round(extraEach) }),
               還沒用的加碼預算: round(extraLeft),

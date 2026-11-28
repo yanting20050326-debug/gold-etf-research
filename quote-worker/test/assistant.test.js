@@ -414,3 +414,12 @@ test("planToolRun：讀出進場方式與加碼比例；台企銀每期換成整
   assert.match(run.result.提醒, /1 公克的整數倍/);
   assert.equal(planToolRun([{ role: "user", content: "10 萬一次買進" }], "TBBGOLD", site()).args.entry, "lump");
 });
+
+test("calcPositionPlan：存摺加碼預算每次不足 1 公克時，照 1 公克算並提醒", () => {
+  const plan = calcPositionPlan(site(), { code: "TBBGOLD", budget: 30000, entry: "m12", extraPct: 20 });
+  const x = plan.進場方式[0].加碼預算;
+  assert.equal(x.每次加碼公克, 1); // 30000 × 20% ÷ 3 = 2000 < 4131
+  assert.equal(x.每次加碼實際金額, 4131);
+  assert.match(x.加碼預算不足1公克, /2000 元/);
+  assert.equal(calcPositionPlan(site(), { code: "TBBGOLD", budget: 120000, entry: "m12", extraPct: 30 }).進場方式[0].加碼預算.加碼預算不足1公克, undefined);
+});
