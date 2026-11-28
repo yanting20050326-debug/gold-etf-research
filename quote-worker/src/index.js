@@ -29,6 +29,7 @@ import {
   validateChatRequest,
 } from "./assistant.js";
 import { extractPlanDraft, validatePlanDraftRequest } from "./plan_draft.js";
+import { reviewPlan, validatePlanReviewRequest } from "./plan_review.js";
 
 const SITE_DATA_URL =
   "https://yanting20050326-debug.github.io/gold-research-site/data/gold_site.json";
@@ -301,6 +302,30 @@ export async function handlePlanDraft(request, env) {
   }
 }
 
+// 「個人化計畫解讀」：程式依計畫＋最新行情算好事實，模型只把事實寫成白話（plan_review.js）。
+export async function handlePlanReview(request, env) {
+  const guard = await guardAssistantRequest(request, env);
+  if (guard.response) return guard.response;
+  const { cors, body } = guard;
+  const checked = validatePlanReviewRequest(body);
+  if (!checked.ok) return jsonResponse({ error: checked.error }, 400, cors);
+  const limited = await rateLimitResponse(request, env, cors);
+  if (limited) return limited;
+  try {
+    const site = await fetchSiteData();
+    const result = await reviewPlan({
+      site,
+      plan: checked.plan,
+      todayIso: formatTaipeiDate(new Date()),
+      callModel: (modelBody) => callWorkersAi(env.AI, modelBody),
+    });
+    return jsonResponse(result, 200, cors);
+  } catch (error) {
+    console.error("plan review failed:", String(error?.message ?? error));
+    return jsonResponse({ error: "upstream_error" }, 502, cors);
+  }
+}
+
 export async function handleChat(request, env) {
   const guard = await guardAssistantRequest(request, env);
   if (guard.response) return guard.response;
@@ -334,6 +359,7 @@ export default {
     const pathname = new URL(request.url).pathname;
     if (pathname === "/chat") return handleChat(request, env);
     if (pathname === "/plan") return handlePlanDraft(request, env);
+    if (pathname === "/review") return handlePlanReview(request, env);
     if (request.method === "OPTIONS") {
       return new Response(null, { status: 204, headers: CORS_HEADERS });
     }

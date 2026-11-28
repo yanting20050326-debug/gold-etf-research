@@ -172,6 +172,7 @@
   .plan-ai button:disabled { background: var(--line); cursor: default; }
   .plan-ai-msg { font-size: 13px; line-height: 1.6; border-radius: 8px; padding: 8px 12px; background: var(--cream-2); }
   .plan-ai-msg.warn { background: var(--brand-soft); color: var(--brand-dark); }
+  .plan-review-text { white-space: pre-wrap; font-size: 14.5px; line-height: 1.75; background: var(--cream-2); border-radius: 8px; padding: 10px 14px; }
   .plan .ai-filled { border-color: #e0a800 !important; box-shadow: 0 0 0 3px #fde9a6; }
   .plan-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(330px, 100%), 1fr)); gap: 14px; }
   .plan-step { background: #fff; border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px; display: flex; flex-direction: column; gap: 10px; min-width: 0; }
@@ -1318,6 +1319,57 @@ function renderPlanAiBox() {
   return box;
 }
 
+// ---- 個人化計畫解讀：Worker 依計畫＋最新行情由程式算事實，金福企寫成白話 -----------
+
+const PLAN_REVIEW = { busy: false, text: "", tone: "", at: "" };
+
+function renderPlanReviewBox() {
+  const box = el("div", { className: "plan-ai", style: "margin: 14px 0 0" });
+  const title = el("div", { className: "plan-ai-title", textContent: "你的計畫現在走到哪" });
+  title.appendChild(el("small", { textContent: "依你的計畫與最新行情，數字由程式計算，金福企用白話說明" }));
+  box.appendChild(title);
+  const button = el("button", { type: "button", textContent: PLAN_REVIEW.busy ? "金福企解讀中…" : (PLAN_REVIEW.text ? "重新解讀" : "請金福企解讀我的計畫") });
+  button.disabled = PLAN_REVIEW.busy;
+  button.style.alignSelf = "flex-start";
+  button.addEventListener("click", requestPlanReview);
+  box.appendChild(button);
+  if (PLAN_REVIEW.text) {
+    const out = el("p", { className: PLAN_REVIEW.tone === "warn" ? "plan-ai-msg warn" : "plan-review-text", textContent: PLAN_REVIEW.text });
+    out.setAttribute("role", "status");
+    box.appendChild(out);
+    if (PLAN_REVIEW.at) box.appendChild(el("p", { className: "note", textContent: "解讀時間 " + PLAN_REVIEW.at + "；計畫或行情變了可以按「重新解讀」。" }));
+  }
+  return box;
+}
+
+async function requestPlanReview() {
+  if (PLAN_REVIEW.busy) return;
+  Object.assign(PLAN_REVIEW, { busy: true });
+  renderPlan(PLAN);
+  try {
+    const res = await fetch(SITE_DATA.assistant_url.replace(/\/chat$/, "/review"), {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ plan: PLAN }),
+    });
+    let data = null;
+    try {
+      data = await res.json();
+    } catch (e) {
+      data = null;
+    }
+    if (res.ok && data && data.text) {
+      Object.assign(PLAN_REVIEW, { text: data.text, tone: "", at: formatClock(new Date()) });
+    } else {
+      Object.assign(PLAN_REVIEW, { text: assistantErrorText(res.status, data && data.error), tone: "warn", at: "" });
+    }
+  } catch (e) {
+    Object.assign(PLAN_REVIEW, { text: "網路連不上，請稍後再試。", tone: "warn", at: "" });
+  }
+  PLAN_REVIEW.busy = false;
+  renderPlan(PLAN);
+}
+
 async function requestPlanDraft() {
   const text = PLAN_AI.text.trim();
   if (PLAN_AI.busy) return;
@@ -1514,6 +1566,7 @@ function renderPlan(planOverride) {
   grid.appendChild(s5);
 
   body.appendChild(grid);
+  if (planDraftUrl()) body.appendChild(renderPlanReviewBox());
 
   // 計畫摘要：可複製、可列印成 PDF
   const summary = el("div", { className: "plan-summary", id: "plan-summary" });
