@@ -125,7 +125,8 @@ test("calcPositionPlan：使用者自設上限、已投入、選定進場方式�
   assert.equal(plan.黃金上限, 120000);
   assert.equal(plan.還可投入, 90000);
   assert.equal(plan.進場方式.length, 1);
-  assert.equal(plan.進場方式[0].每期金額, 15000);
+  assert.equal(plan.進場方式[0].每期金額, 20000); // 定期定額每期固定：120000 ÷ 6，已投入不影響
+  assert.equal(plan.進場方式[0].依已投入約還剩期數, 4); // 還可投入 90000 ÷ 20000
   assert.deepEqual(plan.上限全部投入時的最壞情境虧損, { 一年最壞: 34920, 歷史最大跌幅: 53280 });
   const over = calcPositionPlan(site(), { code: "TBBGOLD", budget: 50000, invested: 80000 });
   assert.equal(over.還可投入, 0);
@@ -390,9 +391,11 @@ test("buildSnapshot：帶上影響金價的因素（市場數字＋附日期與�
 test("calcPositionPlan：分月買進＋加碼預算 30%：每期金額扣掉加碼預算、每次加碼金額、加碼條件現況", () => {
   const plan = calcPositionPlan(site(), { code: "TBBGOLD", budget: 120000, entry: "m12", extraPct: 30, extraUsed: 1 });
   const e = plan.進場方式[0];
-  assert.equal(e.每期金額, 8000); // (120000 − 還沒用的加碼 2 × 12000) ÷ 12
+  assert.equal(e.每期金額, 7000); // 每月固定：120000 × 70% ÷ 12，不因已加碼而變動
   assert.equal(e.加碼預算.還沒用的加碼預算, 24000);
-  assert.equal(e.加碼預算.每次加碼金額, 12000); // 120000 × 30% ÷ 3
+  assert.equal(e.加碼預算.每次加碼公克, 2); // 120000 × 30% ÷ 3 = 12000 → 2 公克（4131 元／公克）
+  assert.equal(e.加碼預算.每次加碼實際金額, 8262);
+  assert.equal(e.加碼預算.每次加碼金額, undefined); // 不列預留金額，避免兩個數字混淆
   assert.equal(e.加碼預算.已用次數, 1);
   assert.equal(plan.加碼條件現況.跌破布林下緣, false); // 假資料：4131 > 下緣 39.6
   assert.match(plan.加碼回測說明, /差不多/);

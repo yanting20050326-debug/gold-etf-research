@@ -88,15 +88,18 @@ export function calcPositionPlan(site, args) {
   const entries = args?.entry && ENTRY_OPTIONS[args.entry] ? [args.entry] : Object.keys(ENTRY_OPTIONS);
   result.進場方式 = entries.map((key) => {
     const opt = ENTRY_OPTIONS[key];
-    // 每次加碼＝上限 × 加碼 % ÷ 3（固定金額）；定期定額每期＝（還可投入 − 還沒用的加碼預算）÷ 期數。
+    // 每次加碼＝上限 × 加碼 % ÷ 3（固定金額）。
     const withExtra = extraPct > 0 && opt.periods > 1;
     const extraEach = withExtra ? (cap * extraPct) / 100 / EXTRA_RULE.tranches : 0;
     const extraLeft = Math.min(result.還可投入, extraEach * (EXTRA_RULE.tranches - extraUsed));
-    const each = round((result.還可投入 - extraLeft) / opt.periods);
+    // 定期定額＝每期扣款金額固定：（上限 − 加碼預算）÷ 期數；已投入只影響「還剩幾期」。
+    const each = opt.periods > 1 ? round((cap * (100 - extraPct)) / 100 / opt.periods) : round(result.還可投入);
+    const remaining = opt.periods > 1 && each > 0 ? Math.min(opt.periods, Math.floor((result.還可投入 - extraLeft) / each + 1e-9)) : null;
     return {
       方式: opt.label,
       每期金額: each,
       期數: opt.periods,
+      ...(remaining !== null && remaining < opt.periods ? { 依已投入約還剩期數: remaining } : {}),
       以現價約可買數量_每期: Number.isFinite(price) && price > 0 ? Math.floor(each / price) : null,
       數量單位: unit,
       // 台企銀黃金存摺：定期定額按金額扣款（每次至少 3,000 元）換算成含小數的公克；
@@ -114,9 +117,14 @@ export function calcPositionPlan(site, args) {
         ? {
             加碼預算: {
               百分比: extraPct,
-              每次加碼金額: round(extraEach),
-              ...(code === "TBBGOLD" && price > 0 ? { 每次加碼公克: Math.max(1, Math.floor(extraEach / price)), 每次加碼公克約金額: round(Math.max(1, Math.floor(extraEach / price)) * price) } : {}),
+              // 單筆加碼：存摺講整數公克、ETF 講股數，都附實際金額（不再列預留金額，避免兩個數字混淆）
+              ...(price > 0
+                ? code === "TBBGOLD"
+                  ? { 每次加碼公克: Math.max(1, Math.floor(extraEach / price)), 每次加碼實際金額: round(Math.max(1, Math.floor(extraEach / price)) * price) }
+                  : { 每次加碼股數: Math.max(1, Math.floor(extraEach / price)), 每次加碼實際金額: round(Math.max(1, Math.floor(extraEach / price)) * price) }
+                : { 每次加碼約金額: round(extraEach) }),
               還沒用的加碼預算: round(extraLeft),
+              說明: "每次加碼是單筆下單",
               最多次數: EXTRA_RULE.tranches,
               已用次數: extraUsed,
               條件: "收盤價跌破布林通道下緣；兩次至少隔 10 個交易日；期限前沒用完的在最後一期補投",

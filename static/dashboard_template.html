@@ -367,7 +367,9 @@ const ENTRY_OPTIONS = [["lump", "一次買進", 1], ["m6", "分 6 個月買進",
 const EXTRA_RULE = { tranches: 3, gapDays: 14 };
 const EXTRA_OPTIONS = [["", "不保留（全部定期定額）"], ["20", "保留 20% 在下跌時加碼"], ["30", "保留 30% 在下跌時加碼"]];
 
-// 依計畫算出每期定期定額與每次加碼金額；一次買進不搭配加碼。
+// 依計畫算出每期定期定額與每次加碼；一次買進不搭配加碼。
+// 定期定額＝每期扣款金額固定：（上限 − 加碼預算）÷ 期數，不會因為已經投入而變動；
+// 記錄已投入只會改變「還剩幾期」。
 // 每次加碼＝上限 × 加碼 % ÷ 3（固定金額，不會因為已經加碼過而變小）；
 // 定期定額每期＝（還可投入 − 還沒用的加碼預算）÷ 期數。
 function entryAmounts(plan, left, cap) {
@@ -377,7 +379,10 @@ function entryAmounts(plan, left, cap) {
   const used = Math.min(EXTRA_RULE.tranches, Math.max(0, parseInt(plan.extraUsed, 10) || 0));
   const extraEach = extraPct ? ((cap || left) * extraPct) / 100 / EXTRA_RULE.tranches : 0;
   const extraLeft = Math.min(left, extraEach * (EXTRA_RULE.tranches - used));
-  const result = { opt: opt, each: (left - extraLeft) / opt[2], extraPct: extraPct, extraEach: extraEach, extraLeft: extraLeft };
+  const base = cap || left;
+  const each = opt[2] > 1 ? (base * (100 - extraPct)) / 100 / opt[2] : left;
+  const remainingPeriods = opt[2] > 1 && each > 0 ? Math.min(opt[2], Math.floor((left - extraLeft) / each + 1e-9)) : null;
+  const result = { opt: opt, each: each, remainingPeriods: remainingPeriods, extraPct: extraPct, extraEach: extraEach, extraLeft: extraLeft };
   // 台企銀黃金存摺（官網，2026-11-28 查證）：定期定額按金額扣款、每次至少 3,000 元，
   // 換算成含小數的公克數；單筆買進（一次買進、手動加碼）才必須是 1 公克的整數倍。
   const target = SITE_DATA.targets[plan.code];
@@ -385,12 +390,16 @@ function entryAmounts(plan, left, cap) {
   if (plan.code === "TBBGOLD" && price > 0) {
     if (opt[2] > 1) {
       result.dcaGrams = result.each / price;
-      if (result.each < TBB_DCA_MIN) result.belowMin = Math.floor((left - extraLeft) / TBB_DCA_MIN);
+      if (result.each < TBB_DCA_MIN) result.belowMin = Math.floor((base * (100 - extraPct)) / 100 / TBB_DCA_MIN);
     }
     if (extraEach) {
       result.extraGrams = Math.max(1, Math.floor(extraEach / price));
       result.extraGramAmount = result.extraGrams * price;
     }
+  } else if (price > 0 && extraEach) {
+    // ETF 單筆以股計：加碼也講股數和實際金額
+    result.extraShares = Math.max(1, Math.floor(extraEach / price));
+    result.extraGramAmount = result.extraShares * price;
   }
   return result;
 }
@@ -403,6 +412,7 @@ function perPeriodText(a) {
 
 function extraEachText(a) {
   if (a.extraGrams) return a.extraGrams + " 公克（約 " + money(a.extraGramAmount) + "）";
+  if (a.extraShares) return a.extraShares + " 股（約 " + money(a.extraGramAmount) + "）";
   return "約 " + money(a.extraEach);
 }
 
@@ -2073,10 +2083,10 @@ function updatePlanOutputs() {
       head = "：一次投入 " + (isTbb ? Math.floor(left / price) + " 公克（約 " + money(Math.floor(left / price) * price) + "）" : money(left)) + "（以現價 " + fmtPrice(price, target) + unit + "計）。";
     } else if (isTbb) {
       head =
-        "：每期" + perPeriodText(amounts) + "，共 " + opt[2] + " 期（以現價 " + fmtPrice(price, target) + unit + "計）。" +
+        "：每月固定扣款" + perPeriodText(amounts) + "，共 " + opt[2] + " 期" + (amounts.remainingPeriods !== null && amounts.remainingPeriods < opt[2] ? "，依已投入金額約還剩 " + amounts.remainingPeriods + " 期" : "") + "（以現價 " + fmtPrice(price, target) + unit + "計，公克數會隨金價變動）。" +
         (amounts.belowMin !== undefined ? "⚠ 每期不到定期定額最低 3,000 元；以每期 3,000 元計，預算只夠約 " + amounts.belowMin + " 期，或改選分 6 個月。" : "");
     } else {
-      head = "：每期約 " + money(each) + "，共 " + opt[2] + " 期（以現價 " + fmtPrice(price, target) + unit + "約可買 " + Math.floor(each / price).toLocaleString("en-US") + " 股／期）。";
+      head = "：每月固定扣款約 " + money(each) + "，共 " + opt[2] + " 期" + (amounts.remainingPeriods !== null && amounts.remainingPeriods < opt[2] ? "，依已投入金額約還剩 " + amounts.remainingPeriods + " 期" : "") + "（以現價 " + fmtPrice(price, target) + unit + "約可買 " + Math.floor(each / price).toLocaleString("en-US") + " 股／期，股數會隨價格變動）。";
     }
     PLAN_UI.entryOut.textContent =
       opt[1] + head + (isTbb ? TBB_DCA_NOTE : "") +

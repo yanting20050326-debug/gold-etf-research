@@ -45,7 +45,7 @@ test("computePlanFacts：上限、已投入、還可投入、每期金額、最�
   assert.equal(facts.目前已投入, 40000);
   assert.equal(facts.還可投入, 63000);
   assert.equal(facts.已用掉上限的百分比, 39);
-  assert.deepEqual(facts.進場方式, { 方式: "分 12 個月買進", 每期金額: 5250, 期數: 12 });
+  assert.deepEqual(facts.進場方式, { 方式: "分 12 個月買進", 每月固定扣款: 8583, 期數: 12, 依已投入約還剩期數: 7, 每期約公克: 2.08 });
   assert.deepEqual(facts.上限全部投入時的最壞情境虧損, { 一年最壞: 29973, 歷史最大跌幅: 45732 });
   assert.equal(facts.回顧.距今天數, 92);
   assert.match(facts.價格描述_僅供參考, /6\.2%/);
