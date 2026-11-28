@@ -461,11 +461,12 @@ def test_render_html_includes_discipline_card():
     html = render_html(payload)
 
     assert "renderDisciplineCard(target)" in html
-    assert "disciplineRules(scale)" in html
-    assert "開始第一筆 20%。" in html
-    assert "不要無限攤平" in html
-    assert "ps.hint" in html
-    assert "對照紀律，現在在哪一格？" in html
+    assert "DISCIPLINE_V3" in html
+    assert "先決定黃金上限" in html
+    assert "renderCapSection(target)" in html
+    assert "開始第一筆 20%" not in html  # v1 回檔觸發規則已移除
+    assert "你的黃金上限，用了多少？" in html
+    assert "對照紀律，現在在哪一格？" not in html
 
 
 def test_render_html_includes_position_gauge_and_auto_refresh():

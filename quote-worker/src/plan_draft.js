@@ -11,9 +11,10 @@ export const PLAN_ENUMS = {
   code: ["TBBGOLD", "00635U", "00708L"],
   needMoney: ["no", "maybe", "yes"],
   reviewEvery: ["month", "quarter", "half"],
+  entry: ["lump", "m6", "m12"],
 };
 
-const MONEY_MAX = { budget: 100_000_000, monthly: 10_000_000, extra: 100_000_000 };
+const MONEY_MAX = { lossAmount: 100_000_000, budget: 100_000_000, invested: 100_000_000 };
 const TEXT_MAX = { purposeNote: 60, customCondition: 60 };
 
 export function validatePlanDraftRequest(body) {
@@ -37,16 +38,17 @@ export function buildPlanDraftPrompt() {
 - horizon：預計持有多久。lt1＝1 年內；1to3＝1～3 年；3to5＝3～5 年（含 5 年）；gt5＝超過 5 年。「五年後要用」算 3to5，「十年」算 gt5。
 - purposeNote：只有提到「具體的目標或用途」才填，用使用者自己的話，30 字內，例如「小孩的教育基金」「退休金」；只說保值、賺價差這類一般理由時填 null（那已經寫在 purpose）。
 - code：買哪一個。黃金存摺、台企銀存摺→TBBGOLD；00635U、元大S&P黃金→00635U；00708L、正2、兩倍槓桿→00708L；只說「ETF」或沒說→null。
-- budget：這份計畫總共最多投入的錢（總預算）。
-- monthly：每月定期投入的金額。
-- extra：回檔時才動用的額外加碼預算。
-- maxLossPct：最多能接受虧損幾 %。「一成」→10、「15%」→15；說「最多虧 2 萬」且有總預算時，換算成百分比；沒說→null。
+- lossAmount：最多能接受虧多少錢（新台幣元），例如「最多虧 3 萬」→30000。
+- budget：黃金上限，也就是這份計畫最多放多少錢在黃金（「總預算 20 萬」「最多買 20 萬」）。
+- maxLossPct：只有說「最多虧幾 %」或「一成」時才填（一成→10）；說的是金額就填 lossAmount，這裡填 null。
+- invested：目前已經買了多少（新台幣元）。
+- entry：想怎麼進場。lump＝一次買進；m6＝分半年、6 個月；m12＝分一年、12 個月、每月定期定額；沒說→null。「每月投 3000」這類只說每月金額、沒說期數的，填 m12。
 - needMoney：持有期間「提前」動用這筆錢的可能。no＝明說是閒錢、不會動用；maybe＝說可能會提前用到；yes＝說持有期間內（例如半年內）就會用到。目標到期時才要用的錢（例如五年後的教育基金）不算提前動用；沒明說就填 null。
 - reviewEvery：多久回顧一次。month＝每月；quarter＝每季、三個月；half＝半年。
-- customCondition：使用者說的其他行動條件，40 字內，例如「金價創新高時不追買」；已經放進其他欄位的內容（例如加碼金額已放進 extra）不要重複寫；沒有就 null。
+- customCondition：使用者說的其他自訂規則，40 字內，例如「金價創新高時不追買」；已經放進其他欄位的內容不要重複寫；沒有就 null。
 
 輸出格式（鍵名固定，值可以是 null）：
-{"purpose":null,"horizon":null,"purposeNote":null,"code":null,"budget":null,"monthly":null,"extra":null,"maxLossPct":null,"needMoney":null,"reviewEvery":null,"customCondition":null}`;
+{"purpose":null,"horizon":null,"purposeNote":null,"code":null,"lossAmount":null,"budget":null,"maxLossPct":null,"invested":null,"entry":null,"needMoney":null,"reviewEvery":null,"customCondition":null}`;
 }
 
 function toNumber(value) {
@@ -70,8 +72,11 @@ export function sanitizePlanDraft(raw) {
     const n = toNumber(raw[key]);
     if (n !== null && n > 0 && n <= max) draft[key] = Math.round(n);
   }
+  // 「最多虧一成」＋上限 → 換算成可接受虧損金額（網站 v3 只存金額）。
   const loss = toNumber(raw.maxLossPct);
-  if (loss !== null && loss > 0 && loss <= 100) draft.maxLossPct = Math.round(loss * 10) / 10;
+  if (!draft.lossAmount && draft.budget && loss !== null && loss > 0 && loss <= 100) {
+    draft.lossAmount = Math.round((draft.budget * loss) / 100);
+  }
   for (const [key, max] of Object.entries(TEXT_MAX)) {
     if (typeof raw[key] !== "string") continue;
     const text = raw[key].replace(/[\u0000-\u001f<>]/g, "").trim();

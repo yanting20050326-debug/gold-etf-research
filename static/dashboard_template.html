@@ -132,6 +132,18 @@
   .impact.down { background: var(--ok-bg); color: var(--down); }
   .impact.flat { background: var(--cream-2); color: var(--text-soft); }
   .why-card { margin-top: 14px; }
+  .cap-bar { height: 12px; border-radius: 999px; background: var(--brand-soft); overflow: hidden; margin: 8px 0 4px; }
+  .cap-fill { height: 100%; background: var(--brand); border-radius: 999px; }
+  .cap-fill.over { background: #b42318; }
+  .cap-cta { display: inline-block; margin: 4px 0 6px; font-weight: 700; color: var(--brand); text-decoration: none; }
+  .cap-suggest { display: flex; gap: 8px; flex-wrap: wrap; margin: 6px 0 4px; }
+  .cap-suggest button { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; padding: 8px 12px; border: 1px solid var(--line); border-radius: 10px; background: #fff; cursor: pointer; font: inherit; }
+  .cap-suggest button b { font-size: 16px; color: var(--brand); }
+  .cap-suggest button span { font-size: 12px; color: var(--text-soft); }
+  .cap-suggest button.on { border-color: var(--brand); background: var(--brand-soft); }
+  .rule-list.v3 li { margin-bottom: 8px; }
+  .rule-basis { display: block; margin-top: 2px; font-size: 12px; color: var(--text-soft); }
+  .bt-table td.mine-cell { background: var(--brand-soft); font-weight: 700; }
   .why-verdict { background: var(--brand-soft); border-left: 4px solid var(--brand); border-radius: 10px; padding: 10px 14px; margin: 6px 0 12px; }
   .why-tag { display: inline-block; font-size: 12px; font-weight: 700; color: var(--brand); margin-bottom: 2px; }
   .why-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 20px; }
@@ -333,14 +345,6 @@
 <script>
 const SITE_DATA = __DATA__;
 
-const STAGES = [
-  "觀察區（尚未回檔到位）",
-  "第一筆 20%",
-  "加碼 20%（前提：趨勢沒壞）",
-  "加碼 20%（前提：出現止跌）",
-  "最後 40%（等重新轉強）",
-];
-const STAGE_SHORT = ["觀察區", "第一筆 20%", "加碼 20%", "加碼 20%", "最後 40%"];
 const SHORT_NAMES = {
   GCF: "國際金價 COMEX",
   TBBGOLD: "台企銀黃金存摺",
@@ -348,6 +352,20 @@ const SHORT_NAMES = {
   "00708L": "黃金正2（2倍）",
 };
 const SCORE_ITEM_LABELS = { rsi14: "RSI", bollinger: "布林", ma20: "MA20", macd: "MACD" };
+
+// 黃金購買紀律 v3（docs/分批紀律_v2_設計稿.md）：先決定上限、再選進場方式、定期檢視。
+// 歷史最壞跌幅與 Worker 的 position.js 一致；00708L 用 2 倍粗估。
+const RISK_REF = { source: "國際金價 2006～2026 年", spot: { y1: 29.1, max: 44.4 }, lev2: { y1: 58.2, max: 88.8 } };
+const ENTRY_OPTIONS = [["lump", "一次買進", 1], ["m6", "分 6 個月買進", 6], ["m12", "分 12 個月買進", 12]];
+
+function riskFor(code) {
+  return code === "00708L" ? RISK_REF.lev2 : RISK_REF.spot;
+}
+
+function capsFromLoss(loss, code) {
+  const r = riskFor(code);
+  return { y1: Math.round(loss / (r.y1 / 100) / 1000) * 1000, max: Math.round(loss / (r.max / 100) / 1000) * 1000 };
+}
 
 let currentTargetCode = null;
 const foldState = {};
@@ -384,10 +402,6 @@ const TARGET_ORDER = ["GCF", "TBBGOLD", "00635U", "00708L"];
 function orderedCodes() {
   const rank = (code) => (TARGET_ORDER.indexOf(code) < 0 ? 99 : TARGET_ORDER.indexOf(code));
   return Object.keys(SITE_DATA.targets).sort((a, b) => rank(a) - rank(b));
-}
-
-function stageIndex(stage) {
-  return STAGES.indexOf(stage);
 }
 
 function renderDisclaimer() {
@@ -480,12 +494,7 @@ function renderTargetTabs() {
     row.appendChild(changeNode(info));
     btn.appendChild(row);
     const ps = target.indicators.pullback_stage;
-    if (ps) {
-      const idx = stageIndex(ps.stage);
-      btn.appendChild(
-        el("span", { className: "chip" + (idx > 0 ? " warn" : ""), textContent: "階段：" + (STAGE_SHORT[idx] || ps.stage) })
-      );
-    }
+    if (ps) btn.appendChild(el("span", { className: "chip", textContent: "離 30 日高點 −" + fmt(ps.pullback_pct, 1) + "%" }));
     btn.addEventListener("click", () => renderTarget(code));
     bar.appendChild(btn);
   });
@@ -499,20 +508,6 @@ function updateTabActiveState() {
 }
 
 // ---- 左欄：價格 + 對照紀律在哪一格 --------------------------------------
-
-function stageSignalInfo(stage, signals) {
-  if (!signals) return null;
-  if (stage === STAGES[2]) return { label: "趨勢是否還沒壞（現價在月均線上且未破前低）", value: signals.trend_intact };
-  if (stage === STAGES[3]) return { label: "是否已經止跌（力道回升且沒再創新低）", value: signals.momentum_stabilizing };
-  if (stage === STAGES[4]) return { label: "是否重新轉強（MACD 黃金交叉）", value: signals.macd_golden_cross };
-  return null;
-}
-
-function signalChip(value) {
-  const text = value === true ? "✓ 符合" : value === false ? "✗ 尚未符合" : "資料不足";
-  const cls = value === true ? "chip ok" : value === false ? "chip warn" : "chip";
-  return el("span", { className: cls, textContent: text });
-}
 
 function renderActionCard(target) {
   const card = el("div", { className: "panel" });
@@ -542,60 +537,71 @@ function renderActionCard(target) {
   }
   card.appendChild(el("div", { className: "divider" }));
 
-  card.appendChild(el("h2", { textContent: "對照紀律，現在在哪一格？" }));
-  const ps = target.indicators.pullback_stage;
-  if (!ps) {
-    card.appendChild(el("p", { className: "note", textContent: "資料不足，無法計算目前回檔幅度。" }));
-    return card;
-  }
-  const scale = target.pullback_scale || 1;
-  const idx = stageIndex(ps.stage);
-  const steps = el("div", { className: "steps" });
-  const stepLabels = el("div", { className: "step-labels" });
-  const names = ["觀察", "−" + 3 * scale + "%", "−" + 4 * scale + "%", "−" + 6 * scale + "%", "−" + 9 * scale + "%"];
-  names.forEach((name, i) => {
-    const cls = i < idx ? "step passed" : i === idx ? "step current" : "step";
-    steps.appendChild(el("div", { className: cls }));
-    stepLabels.appendChild(el("span", { className: i === idx ? "current" : "", textContent: name }));
-  });
-  card.appendChild(steps);
-  card.appendChild(stepLabels);
-  card.appendChild(
-    el("p", {
-      className: "stage-line",
-      textContent: "從 30 日高點回檔 " + fmt(ps.pullback_pct, 1) + "%　→　" + (STAGE_SHORT[idx] || ps.stage),
-    })
-  );
-  card.appendChild(el("p", { className: "stage-hint", textContent: ps.hint }));
-  const signalInfo = stageSignalInfo(ps.stage, target.indicators.stage_signals);
-  if (signalInfo) {
-    const row = el("div", { className: "signal-row" });
-    row.appendChild(document.createTextNode(signalInfo.label + "："));
-    row.appendChild(signalChip(signalInfo.value));
-    card.appendChild(row);
-  }
-  const facts = el("div", { className: "facts" });
-  const high = el("div", { className: "fact" });
-  high.appendChild(el("b", { textContent: fmtPrice(ps.recent_high, target) }));
-  high.appendChild(el("span", { textContent: "30 日高點（回檔起算點）" }));
-  facts.appendChild(high);
-  const pl = target.indicators.prior_low;
-  const broken = !pl && target.indicators.prior_low_broken === true;
-  const low = el("div", { className: "fact" + (broken ? " warn" : "") });
-  low.appendChild(el("b", { textContent: pl ? fmtPrice(pl.price, target) : broken ? "已跌破所有前低" : "資料不足" }));
-  low.appendChild(
-    el("span", {
-      textContent: pl
-        ? "起漲前低（" + pl.days_ago + " 天前），跌破代表轉弱"
-        : broken
-        ? "價格在近期最低點附近，沒有守住的前低，趨勢轉弱，先停止加碼"
-        : "起漲前低",
-    })
-  );
-  facts.appendChild(low);
-  card.appendChild(facts);
-  card.appendChild(el("p", { className: "note", style: "margin-top:8px", textContent: "階段依最近收盤價計算；回檔越深，分批買進的比例越高。僅供研究參考。" }));
+  card.appendChild(renderCapSection(target));
   return card;
+}
+
+// 上限狀態：用客戶自己的計畫（只存在瀏覽器）算；沒填就引導去建立計畫。
+function capStatus() {
+  const plan = PLAN || loadPlan();
+  const loss = planNum(plan.lossAmount);
+  const cap = planNum(plan.budget) || (loss ? capsFromLoss(loss, plan.code).y1 : 0);
+  const invested = planNum(plan.invested);
+  return { plan: plan, loss: loss, cap: cap, invested: invested, left: Math.max(0, cap - invested), over: cap && invested > cap ? invested - cap : 0 };
+}
+
+function entryText(entry, left) {
+  const opt = ENTRY_OPTIONS.find((item) => item[0] === entry);
+  if (!opt) return "進場方式還沒選。";
+  return "你選的方式：" + opt[1] + (opt[2] > 1 && left > 0 ? "，每期約 " + money(left / opt[2]) : "") + "。";
+}
+
+function renderCapSection(target) {
+  const wrap = el("div", { id: "cap-section" });
+  wrap.appendChild(el("h2", { textContent: "你的黃金上限，用了多少？" }));
+  const st = capStatus();
+  if (!st.cap) {
+    wrap.appendChild(el("p", { className: "stage-line", textContent: "還沒設定上限" }));
+    wrap.appendChild(el("p", { className: "stage-hint", textContent: "金羅盤不猜買點。先填「最多能接受虧多少錢」，用黃金的歷史最壞跌幅，算出你最多該放多少。" }));
+    wrap.appendChild(el("a", { className: "cap-cta", href: "#plan", textContent: "建立計畫，算出我的上限 →" }));
+  } else {
+    const ratio = Math.round((st.invested / st.cap) * 100);
+    const bar = el("div", { className: "cap-bar" });
+    const fill = el("div", { className: "cap-fill" + (st.over ? " over" : "") });
+    fill.style.width = Math.min(100, ratio) + "%";
+    bar.appendChild(fill);
+    wrap.appendChild(bar);
+    wrap.appendChild(el("p", { className: "stage-line", textContent: "已投入 " + money(st.invested) + "／上限 " + money(st.cap) + "（" + ratio + "%）" }));
+    wrap.appendChild(
+      el("p", {
+        className: "stage-hint",
+        textContent: st.over
+          ? "已超過上限 " + money(st.over) + "。回顧計畫時，可以考慮調回上限。"
+          : "還可投入 " + money(st.left) + "。" + entryText(st.plan.entry, st.left),
+      })
+    );
+    if (st.plan.code !== target.code) {
+      wrap.appendChild(el("p", { className: "note", textContent: "（你的計畫標的是 " + (SHORT_NAMES[st.plan.code] || st.plan.code) + "）" }));
+    }
+    wrap.appendChild(el("a", { className: "cap-cta", href: "#plan", textContent: "修改我的計畫 →" }));
+  }
+  const ps = target.indicators.pullback_stage;
+  if (ps) {
+    const facts = el("div", { className: "facts" });
+    const high = el("div", { className: "fact" });
+    high.appendChild(el("b", { textContent: fmtPrice(ps.recent_high, target) }));
+    high.appendChild(el("span", { textContent: "近 30 天最高點" }));
+    facts.appendChild(high);
+    const pb = el("div", { className: "fact" });
+    pb.appendChild(el("b", { textContent: fmt(ps.pullback_pct, 1) + "%" }));
+    pb.appendChild(el("span", { textContent: "比最高點低多少（僅描述價格位置）" }));
+    facts.appendChild(pb);
+    wrap.appendChild(facts);
+  }
+  wrap.appendChild(
+    el("p", { className: "note", style: "margin-top:8px", textContent: "上限依歷史最壞跌幅估算，未來可能跌得更深；價格高低只是描述，本站不判斷買點。計畫只存在你的瀏覽器。" })
+  );
+  return wrap;
 }
 
 // ---- 走勢圖 -----------------------------------------------------------
@@ -1042,69 +1048,55 @@ function renderWhyCard(target) {
   return card;
 }
 
-// ---- 分批紀律的歷史回測（國際金價近 5 年；數字由建站程式算好） --------------------
+// ---- 證據卡：為什麼金羅盤只管「放多少」（research/backtest_v3.py 的結果，2026-11-28）------
 
-let backtestMonths = 12;
+const EVIDENCE = {
+  period: "國際金價 2006-11～2026-11",
+  windows: 904,
+  rows: [
+    ["定期定額（分 12 個月）", 4.8, -10.7, "一次只買 55%", 5.5, -8.7],
+    ["定期定額＋200 日均線暫停", 3.8, -9.0, "一次只買 45%", 4.5, -7.1],
+    ["再加「跌破均線就出場」", 2.4, -11.6, "一次只買 36%", 3.6, -5.7],
+  ],
+};
 
-function pctText(v, signed) {
-  if (v === null || v === undefined) return "—";
-  return (signed && v > 0 ? "+" : "") + v.toFixed(1) + "%";
+function pctText(v) {
+  return (v > 0 ? "+" : "") + v.toFixed(1) + "%";
 }
 
-function renderBacktestCard() {
-  const bt = SITE_DATA.backtest;
+function renderEvidenceCard() {
   const card = el("div", { className: "panel", style: "margin-top:14px" });
-  card.appendChild(el("h2", { textContent: "分批紀律的歷史回測" }));
-  const horizon = bt.horizons.find((h) => h.months === backtestMonths) || bt.horizons[bt.horizons.length - 1];
-  card.appendChild(el("p", { className: "note", textContent: bt.name + " " + bt.period.from + "～" + bt.period.to + "，從 " + horizon.windows + " 個不同起點各模擬持有 " + horizon.months + " 個月，同一筆預算比較三種買法。" }));
-
-  const sw = el("div", { className: "bt-switch", role: "group" });
-  sw.setAttribute("aria-label", "持有期間");
-  bt.horizons.forEach((h) => {
-    const b = el("button", { type: "button", textContent: "持有 " + h.months + " 個月" });
-    b.setAttribute("aria-pressed", h.months === horizon.months ? "true" : "false");
-    b.addEventListener("click", () => {
-      backtestMonths = h.months;
-      card.replaceWith(renderBacktestCard());
-    });
-    sw.appendChild(b);
-  });
-  card.appendChild(sw);
-
+  card.appendChild(el("h2", { textContent: "為什麼金羅盤只管「放多少」，不猜買點？" }));
+  card.appendChild(
+    el("p", { className: "note", textContent: EVIDENCE.period + "，從 " + EVIDENCE.windows + " 個不同起點各模擬持有 12 個月，每次買賣扣 0.5% 成本。每種規則都和「投入比例相同、但一次買進」比較。" })
+  );
   const wrap = el("div", { className: "bt-table-wrap" });
   const table = el("table", { className: "bt-table" });
   const head = el("tr", {});
-  ["買法", "平均報酬", "投入資金的報酬", "勝過一次買進", "期間最差帳面虧損", "平均投入"].forEach((t) => head.appendChild(el("th", { textContent: t })));
+  ["擇時規則", "平均報酬", "最差 5% 的起點", "對照：只少買一點", "平均報酬", "最差 5% 的起點"].forEach((t) => head.appendChild(el("th", { textContent: t })));
   table.appendChild(head);
-  horizon.strategies.forEach((st) => {
-    const row = el("tr", { className: st.key === "discipline" ? "mine" : "" });
-    [
-      st.name,
-      pctText(st.avg_return_pct, true),
-      pctText(st.avg_return_on_invested_pct, true),
-      st.beat_lump_pct === null ? "—" : st.beat_lump_pct + "% 的起點",
-      pctText(st.avg_worst_pct, true),
-      st.avg_invested_pct + "%",
-    ].forEach((t) => row.appendChild(el("td", { textContent: t })));
+  EVIDENCE.rows.forEach((r) => {
+    const row = el("tr", {});
+    row.appendChild(el("td", { textContent: r[0] }));
+    row.appendChild(el("td", { textContent: pctText(r[1]) }));
+    row.appendChild(el("td", { textContent: pctText(r[2]) }));
+    row.appendChild(el("td", { className: "mine-cell", textContent: r[3] }));
+    row.appendChild(el("td", { className: "mine-cell", textContent: pctText(r[4]) }));
+    row.appendChild(el("td", { className: "mine-cell", textContent: pctText(r[5]) }));
     table.appendChild(row);
   });
   wrap.appendChild(table);
   card.appendChild(wrap);
-
-  // 一句結論由程式依數字組出來（不靠 AI），好的壞的都照實寫。
-  const by = {};
-  horizon.strategies.forEach((st) => (by[st.key] = st));
-  const d = by.discipline, l = by.lump, c = by.dca;
-  if (d && l) {
-    const parts = [];
-    if (d.avg_worst_pct > l.avg_worst_pct) parts.push("照紀律分批的期間最差帳面虧損平均 " + pctText(d.avg_worst_pct, true) + "，比一次買進的 " + pctText(l.avg_worst_pct, true) + " 小");
-    if (c && d.avg_return_pct > c.avg_return_pct) parts.push("報酬也比同樣分散進場的定期定額高（" + pctText(d.avg_return_pct, true) + " 對 " + pctText(c.avg_return_pct, true) + "）");
-    let take = parts.length ? parts.join("，") + "。" : "";
-    if (l.avg_return_pct > d.avg_return_pct) take += "不過這段期間金價大致上漲，一次買進的平均報酬最高（" + pctText(l.avg_return_pct, true) + "）；分批的目的是降低買在高點的風險，不是賺最多。";
-    card.appendChild(el("p", { className: "bt-take", textContent: take }));
-  }
-  const notes = el("ul", { className: "rule-list" });
-  bt.notes.forEach((n) => notes.appendChild(el("li", { textContent: n })));
+  card.appendChild(
+    el("p", { className: "bt-summary", textContent: "三種規則都輸給「只少買一點」：報酬比較低，最差情況也比較差，前後兩段期間分開驗證也一樣。能降低風險的，主要是一開始放多少錢，所以金羅盤幫你算上限，不提供買點。" })
+  );
+  const notes = el("ul", { className: "bt-notes" });
+  [
+    "只驗證 12 個月的持有期；更長的持有期結論可能不同。",
+    "回測用國際金價加估算的價差，不是台企銀實際的牌價歷史。",
+    "黃金這 20 年從高點的最大跌幅是 −44.4%，最差的 12 個月是 −29.1%；歷史最壞不代表未來最壞。",
+    "歷史回測不代表未來，不是預測，也不構成投資建議。",
+  ].forEach((n) => notes.appendChild(el("li", { textContent: n })));
   card.appendChild(notes);
   return card;
 }
@@ -1148,21 +1140,11 @@ function renderMacroCard() {
 
 // ---- 收合區：交易紀律、存摺試算、標的說明 --------------------------
 
-function disciplineRules(scale) {
-  const t1 = 3 * scale, t2 = 4 * scale, t3 = 6 * scale, t4 = 9 * scale;
-  return [
-    "只做中期多頭的黃金。",
-    "不在暴漲創高時追價。",
-    "回檔 " + t1 + "～" + t2 + "% 開始第一筆 20%。",
-    "回檔 " + t2 + "～" + t3 + "%，趨勢沒壞（收盤價在 MA20 之上且未跌破起漲前低）再加 20%。",
-    t3 + "～" + t4 + "% 區間出現止跌（RSI14 比 3 天前回升且未創近 3 天新低），再加 20%。",
-    "最後 40% 一定等重新轉強（MACD 出現黃金交叉）。",
-    "跌破重要前低（起漲低點），立即停止加碼。",
-    "不要無限攤平。",
-    "+5%、+8%、+10～12% 分批獲利。",
-    "剩餘 40% 讓趨勢決定出場。",
-  ];
-}
+const DISCIPLINE_V3 = [
+  ["先決定黃金上限", "上限＝最多能接受的虧損 ÷ 黃金的歷史最壞跌幅（一年最壞約 29.1%、歷史最大跌幅約 44.4%）。兩個數字都列出，由你自己選。", "依據：部位控管原則；國際金價 2006～2026 年歷史數據"],
+  ["自己選進場方式", "一次買進，或分 6～12 個月買進。一次買進的歷史平均報酬最高；分批是為了降低「全部買在高點」的懊悔，平均會少賺一些。", "依據：一次投入與分批投入的比較研究（例如 Vanguard 2012）；本站 20 年回測"],
+  ["定期檢視，不追著行情動", "照計畫的回顧頻率檢查兩件事：黃金有沒有超過上限、自己的收入、支出或可接受虧損有沒有改變。", "依據：資產配置的再平衡原則，用來控制風險，不是為了提高報酬"],
+];
 
 function makeFold(id, title, body) {
   const fold = el("details", { className: "fold" });
@@ -1178,17 +1160,22 @@ function makeFold(id, title, body) {
 
 function renderDisciplineCard(target) {
   const body = el("div", {});
-  const scale = target.pullback_scale || 1;
-  if (scale !== 1) {
-    body.appendChild(el("p", { className: "note", textContent: "此標的為 " + scale + " 倍槓桿，回檔門檻已按 " + scale + " 倍幅度計算，跟現貨標的不是同一組數字。" }));
-  }
-  const list = el("ul", { className: "rule-list" });
-  disciplineRules(scale).forEach((rule) => list.appendChild(el("li", { textContent: rule })));
+  const list = el("ol", { className: "rule-list v3" });
+  DISCIPLINE_V3.forEach((rule) => {
+    const li = el("li", {});
+    li.appendChild(el("b", { textContent: rule[0] + "：" }));
+    li.appendChild(document.createTextNode(rule[1]));
+    li.appendChild(el("small", { className: "rule-basis", textContent: rule[2] }));
+    list.appendChild(li);
+  });
   body.appendChild(list);
+  if (target.code === "00708L") {
+    body.appendChild(el("p", { className: "note", textContent: "00708L 是 2 倍槓桿、每日重設：最壞跌幅用 2 倍粗估（一年約 58%、最大約 89%），實際可能更差。" }));
+  }
   body.appendChild(
-    el("p", { className: "note", textContent: "回檔基準為近 30 天高點；趨勢是否轉強、止跌、跌破前低仍需自行判斷，本站不做自動買賣訊號。獲利分批需要你自己記錄進場價才能對照，本站不追蹤持倉。" })
+    el("p", { className: "note", textContent: "本站用 20 年資料回測：回檔分批、均線、停利停損等擇時規則，都沒有比「單純少買一點」更好，所以金羅盤不提供買點或觸發價。技術指標只用來描述價格相對高或低。" })
   );
-  return makeFold("discipline", "分批進出場紀律（個人參考，非自動訊號）", body);
+  return makeFold("discipline", "黃金購買紀律：三步驟（有依據、不猜買點）", body);
 }
 
 function renderAboutFold(target) {
@@ -1285,7 +1272,7 @@ function renderNoviceView(target) {
   const unit = PRICE_UNIT[target.code] || "元";
   const ps = target.indicators.pullback_stage;
   const temp = noviceTemperature(target);
-  const stage = ps ? STAGE_SHORT[stageIndex(ps.stage)] || ps.stage : null;
+  const cap = capStatus();
 
   const lead = el("p", { className: "novice-lead" });
   const name = shortName(target);
@@ -1299,9 +1286,13 @@ function renderNoviceView(target) {
     lead.appendChild(document.createTextNode("，接近近 30 天的最高點。"));
   }
   if (temp) lead.appendChild(document.createTextNode("技術面" + temp.label + "，" + temp.meaning + "。"));
-  if (stage) lead.appendChild(document.createTextNode("對照分批紀律，目前在「" + stage + "」這一格。"));
-  const broken = !target.indicators.prior_low && target.indicators.prior_low_broken === true;
-  if (broken) lead.appendChild(document.createTextNode("不過價格已跌破所有前低，紀律要求先停止加碼、重新評估。"));
+  lead.appendChild(
+    document.createTextNode(
+      cap.cap
+        ? "你的黃金上限 " + money(cap.cap) + "，" + (cap.over ? "已超過 " + money(cap.over) + "。" : "還可投入 " + money(cap.left) + "。")
+        : "金羅盤不猜買點：先建立計畫，算出你最多該放多少。"
+    )
+  );
   card.appendChild(lead);
 
   const facts = el("div", { className: "novice-facts" });
@@ -1313,11 +1304,11 @@ function renderNoviceView(target) {
   };
   facts.appendChild(fact(ps ? fmt(ps.pullback_pct, 1) + "%" : "—", "離 30 天高點"));
   facts.appendChild(fact(temp ? temp.label : "—", "技術面冷熱"));
-  facts.appendChild(fact(stage || "—", "紀律的第幾格"));
+  facts.appendChild(fact(cap.cap ? money(cap.left) : "未設定", "上限還可投入"));
   card.appendChild(facts);
 
   const actions = el("div", { className: "novice-actions" });
-  actions.appendChild(el("a", { href: "#plan", textContent: "建立我的購買計畫" }));
+  actions.appendChild(el("a", { href: "#plan", textContent: cap.cap ? "查看我的購買計畫" : "建立計畫，算出我的上限" }));
   if (SITE_DATA.assistant_url) {
     const ask = el("button", { type: "button", textContent: "問金福企這代表什麼" });
     ask.addEventListener("click", () => {
@@ -1359,6 +1350,7 @@ function renderTarget(code) {
   view.appendChild(main);
   if (SITE_DATA.market_drivers) {
     view.appendChild(renderWhyCard(target));
+    view.appendChild(renderEvidenceCard());
   } else {
     const rowB = el("div", { className: "row-b" });
     rowB.appendChild(renderAiSummary(target));
@@ -1396,7 +1388,11 @@ const PLAN_TRIGGERS = [
   ["loss", "虧損超過我能接受的上限"],
   ["family", "家庭狀況改變（結婚、生子、照顧家人）"],
 ];
-const PLAN_DROPS = [5, 10, 20, 30];
+// 下跌情境：10%、20%，加上這個標的的兩個歷史最壞跌幅。
+function planDrops(code) {
+  const r = riskFor(code);
+  return [[10, ""], [20, ""], [r.y1, "（一年最壞）"], [r.max, "（歷史最大跌幅）"]];
+}
 
 let PLAN = null;
 const PLAN_UI = {};
@@ -1408,12 +1404,12 @@ function planDefaults() {
     purpose: "preserve",
     purposeNote: "",
     horizon: "3to5",
+    lossAmount: "",
     budget: "",
-    monthly: "",
-    extra: "",
-    conditions: { pullback: true, priorLow: true, keepMonthly: true, lossLimit: true },
+    invested: "",
+    entry: "",
+    conditions: { keepSchedule: true, overCap: true, lossLimit: true },
     customCondition: "",
-    maxLossPct: "15",
     needMoney: "no",
     reviewEvery: "quarter",
     nextReview: addMonthsIso(new Date(), 3),
@@ -1427,6 +1423,10 @@ function loadPlan() {
   try {
     const saved = JSON.parse(localStorage.getItem(PLAN_KEY) || "null");
     if (saved && typeof saved === "object") {
+      // 舊版計畫（v1）存的是「總預算＋可接受虧損 %」，換算成可接受虧損金額。
+      if (!saved.lossAmount && planNum(saved.budget) && planNum(saved.maxLossPct)) {
+        saved.lossAmount = String(Math.round((planNum(saved.budget) * planNum(saved.maxLossPct)) / 100));
+      }
       return Object.assign(base, saved, {
         conditions: Object.assign(base.conditions, saved.conditions || {}),
         triggers: Object.assign(base.triggers, saved.triggers || {}),
@@ -1522,8 +1522,8 @@ function planText(key, placeholder) {
 const PLAN_AI = { text: "", busy: false, message: "", tone: "", filled: [] };
 const PLAN_FIELD_LABELS = {
   purpose: "為什麼買", horizon: "預計持有多久", purposeNote: "備註", code: "買哪一個",
-  budget: "總預算", monthly: "每月定期投入", extra: "額外加碼預算", maxLossPct: "最多能接受虧損",
-  needMoney: "持有期間會用到這筆錢嗎", reviewEvery: "多久回顧一次", customCondition: "我自己的條件",
+  lossAmount: "最多能接受虧多少錢", budget: "黃金上限", invested: "目前已投入", entry: "進場方式",
+  needMoney: "持有期間會用到這筆錢嗎", reviewEvery: "多久回顧一次", customCondition: "我自己的規則",
 };
 
 function planDraftUrl() {
@@ -1609,7 +1609,7 @@ async function requestPlanDraft() {
   const text = PLAN_AI.text.trim();
   if (PLAN_AI.busy) return;
   if (!text) {
-    Object.assign(PLAN_AI, { message: "先用一句話描述你的計畫，例如目的、預算、每月投入、能接受虧多少。", tone: "warn" });
+    Object.assign(PLAN_AI, { message: "先用一句話描述你的計畫，例如目的、能接受虧多少、已經買了多少、想一次買還是分幾個月買。", tone: "warn" });
     renderPlan(PLAN);
     return;
   }
@@ -1642,7 +1642,7 @@ async function requestPlanDraft() {
 function applyPlanDraft(draft) {
   const keys = Object.keys(draft).filter((key) => key in PLAN_FIELD_LABELS);
   if (keys.length === 0) {
-    Object.assign(PLAN_AI, { message: "這句話裡沒有讀到可以填的內容。可以說說買黃金的目的、總預算、每月投入或能接受虧多少。", tone: "warn", filled: [] });
+    Object.assign(PLAN_AI, { message: "這句話裡沒有讀到可以填的內容。可以說說買黃金的目的、能接受虧多少、已經買了多少或想怎麼進場。", tone: "warn", filled: [] });
     return;
   }
   keys.forEach((key) => {
@@ -1724,49 +1724,52 @@ function renderPlan(planOverride) {
   s1.appendChild(PLAN_UI.purposeWarn);
   grid.appendChild(s1);
 
-  // 2. 投入邊界
-  const s2 = planStep(2, "投入邊界", "總預算、定期投入與額外加碼預算。");
+  // 2. 投入邊界：先決定上限
+  const s2 = planStep(2, "投入邊界", "先決定最多能接受虧多少錢，再用黃金的歷史最壞跌幅算出上限。");
   const targetSelect = el("select", {});
   PLAN_CODES.forEach((code) => {
     const t = SITE_DATA.targets[code];
     if (t) targetSelect.appendChild(el("option", { value: code, textContent: SHORT_NAMES[code] || t.display_name }));
   });
   targetSelect.value = PLAN.code;
-  targetSelect.addEventListener("change", () => planChanged("code", targetSelect.value));
+  targetSelect.addEventListener("change", () => {
+    planChanged("code", targetSelect.value);
+    renderPlan(PLAN);
+  });
   markAiFilled(targetSelect, "code");
   s2.appendChild(planField("買哪一個", targetSelect, "國際金價無法在台灣直接買賣，所以只列存摺與 ETF。"));
   const r2 = el("div", { className: "plan-row" });
-  r2.appendChild(planField("總預算", planNumber("budget", "例如 100000"), "這份計畫最多投入的錢"));
-  r2.appendChild(planField("每月定期投入", planNumber("monthly", "例如 3000", "500"), "沒有就留空"));
-  r2.appendChild(planField("額外加碼預算", planNumber("extra", "例如 20000"), "回檔時才動用"));
+  r2.appendChild(planField("最多能接受虧多少錢（元）", planNumber("lossAmount", "例如 30000"), "跌到這個金額就會睡不著的數字"));
+  r2.appendChild(planField("目前已投入（元）", planNumber("invested", "還沒買就留空"), "只存在這台裝置"));
   s2.appendChild(r2);
+  PLAN_UI.capOut = el("div", { className: "plan-out" });
+  s2.appendChild(PLAN_UI.capOut);
+  PLAN_UI.budgetInput = planNumber("budget", "按上面的建議填入，或自己填");
+  s2.appendChild(planField("我的黃金上限（元）", PLAN_UI.budgetInput, "這份計畫最多放在黃金的錢"));
   PLAN_UI.budgetOut = el("div", { className: "plan-out" });
   s2.appendChild(PLAN_UI.budgetOut);
   grid.appendChild(s2);
 
-  // 3. 行動條件
-  const s3 = planStep(3, "行動條件", "什麼情況才重新評估，而不是看到漲跌就立即交易。");
+  // 3. 進場方式
+  const s3 = planStep(3, "進場方式", "一次買，還是分幾個月買。這是心理上的選擇，不是在判斷買點。");
+  const entry = planSelect([["", "還沒決定"]].concat(ENTRY_OPTIONS.map((e) => [e[0], e[1]])), "entry");
+  s3.appendChild(planField("怎麼買進", entry));
+  PLAN_UI.entryOut = el("div", { className: "plan-out" });
+  s3.appendChild(PLAN_UI.entryOut);
   const checks = el("div", { className: "plan-checks" });
-  PLAN_UI.condPullback = el("span", {});
-  PLAN_UI.condPriorLow = el("span", {});
-  PLAN_UI.condKeepMonthly = el("span", { textContent: "定期投入照常執行，不因為單日漲跌而暫停或臨時加碼" });
+  PLAN_UI.condKeepSchedule = el("span", { textContent: "照選好的方式執行，不因為單日漲跌而暫停或臨時加碼" });
+  PLAN_UI.condOverCap = el("span", { textContent: "黃金超過上限時，回顧時考慮調回上限" });
   PLAN_UI.condLossLimit = el("span", {});
-  checks.appendChild(planCheck("conditions", "pullback", PLAN_UI.condPullback));
-  checks.appendChild(planCheck("conditions", "priorLow", PLAN_UI.condPriorLow));
-  checks.appendChild(planCheck("conditions", "keepMonthly", PLAN_UI.condKeepMonthly));
+  checks.appendChild(planCheck("conditions", "keepSchedule", PLAN_UI.condKeepSchedule));
+  checks.appendChild(planCheck("conditions", "overCap", PLAN_UI.condOverCap));
   checks.appendChild(planCheck("conditions", "lossLimit", PLAN_UI.condLossLimit));
   s3.appendChild(checks);
-  s3.appendChild(planField("我自己的條件", planText("customCondition", "例如：金價創新高時不追買"), "選填"));
-  PLAN_UI.stageOut = el("div", { className: "plan-out" });
-  s3.appendChild(PLAN_UI.stageOut);
+  s3.appendChild(planField("我自己的規則", planText("customCondition", "例如：金價創新高時不追買"), "選填"));
   grid.appendChild(s3);
 
   // 4. 下跌情境
-  const s4 = planStep(4, "下跌情境", "不同價格變動下，可能損失多少、是否影響資金用途。");
-  const r4 = el("div", { className: "plan-row" });
-  r4.appendChild(planField("最多能接受虧損（%）", planNumber("maxLossPct", "例如 15", "1")));
-  r4.appendChild(planField("持有期間會用到這筆錢嗎", planSelect(PLAN_NEED_MONEY, "needMoney")));
-  s4.appendChild(r4);
+  const s4 = planStep(4, "下跌情境", "上限全部投入時，金價下跌可能虧多少，會不會影響這筆錢的用途。");
+  s4.appendChild(planField("持有期間會用到這筆錢嗎", planSelect(PLAN_NEED_MONEY, "needMoney")));
   PLAN_UI.dropTable = el("table", { className: "plan-table" });
   s4.appendChild(PLAN_UI.dropTable);
   PLAN_UI.dropNote = el("p", { className: "note" });
@@ -1848,24 +1851,20 @@ function copyPlanText(button) {
   }
 }
 
-// 依目前選的標的與最新價格，算出觸發價、下跌時的價位與損失，並重寫摘要。
+// 依計畫算出上限建議、每期金額、下跌情境，並重寫摘要。
 function updatePlanOutputs() {
   if (!PLAN || !PLAN_UI.summaryText) return;
   const target = planTarget();
   if (!target) return;
   const unit = planUnit(target);
   const price = target.latest.close;
-  const ps = target.indicators.pullback_stage;
-  const scale = target.pullback_scale || 1;
-  const firstPct = 3 * scale;
-  const firstPrice = ps && ps.recent_high ? ps.recent_high * (1 - firstPct / 100) : null;
-  const priorLow = target.indicators.prior_low;
-  const priorBroken = !priorLow && target.indicators.prior_low_broken === true;
+  const r = riskFor(PLAN.code);
+  const loss = planNum(PLAN.lossAmount);
+  const caps = loss ? capsFromLoss(loss, PLAN.code) : null;
   const budget = planNum(PLAN.budget);
-  const monthly = planNum(PLAN.monthly);
-  const extra = planNum(PLAN.extra);
-  const maxLoss = Math.min(planNum(PLAN.maxLossPct), 100);
-  const lossPrice = maxLoss ? price * (1 - maxLoss / 100) : null;
+  const invested = planNum(PLAN.invested);
+  const cap = budget || (caps ? caps.y1 : 0);
+  const left = Math.max(0, cap - invested);
   const name = SHORT_NAMES[target.code] || target.display_name;
 
   // 1. 購買目的的提醒
@@ -1874,62 +1873,78 @@ function updatePlanOutputs() {
     purposeWarnings.push("00708L 是 2 倍槓桿、每日重設，長期持有會偏離金價走勢，比較不適合 1 年以上的計畫。");
   }
   if (PLAN.horizon === "lt1" && PLAN.purpose !== "swing") {
-    purposeWarnings.push("持有不到 1 年時，金價短期波動可能讓你在虧損時就得賣出，目標金額要保守一點。");
+    purposeWarnings.push("持有不到 1 年時，金價短期波動可能讓你在虧損時就得賣出，上限要保守一點。");
   }
   PLAN_UI.purposeWarn.textContent = purposeWarnings.join(" ");
   PLAN_UI.purposeWarn.hidden = purposeWarnings.length === 0;
 
-  // 2. 投入邊界
-  const yearly = monthly * 12 + extra;
-  let budgetText;
-  if (!budget) {
-    budgetText = "先填總預算，下面的下跌情境才算得出金額。";
+  // 2. 投入邊界：兩種上限建議，按一下填入
+  PLAN_UI.capOut.innerHTML = "";
+  if (!caps) {
+    PLAN_UI.capOut.textContent = "先填「最多能接受虧多少錢」，這裡會算出建議的黃金上限。";
   } else {
-    budgetText = "總預算 " + money(budget) + "。";
-    if (monthly) budgetText += "每月定期 " + money(monthly) + "，約 " + Math.floor(budget / monthly) + " 個月會投滿。";
-    if (yearly > budget) budgetText += " ⚠ 一年的定期投入加上額外加碼（" + money(yearly) + "）已超過總預算，請調整。";
+    PLAN_UI.capOut.appendChild(document.createTextNode("可接受虧 " + money(loss) + "，依" + RISK_REF.source + "的最壞情況，建議上限："));
+    const btns = el("div", { className: "cap-suggest" });
+    [["一年最壞跌 " + r.y1 + "%", caps.y1], ["歷史最大跌幅 " + r.max + "%（較保守）", caps.max]].forEach((item) => {
+      const b = el("button", { type: "button", className: budget === item[1] ? "on" : "" });
+      b.appendChild(el("b", { textContent: money(item[1]) }));
+      b.appendChild(el("span", { textContent: "依" + item[0] }));
+      b.addEventListener("click", () => {
+        planChanged("budget", String(item[1]));
+        renderPlan(PLAN);
+      });
+      btns.appendChild(b);
+    });
+    PLAN_UI.capOut.appendChild(btns);
+    PLAN_UI.capOut.appendChild(el("small", { textContent: "按一下填入下面的上限，也可以自己調整。歷史最壞不代表未來最壞。" }));
+  }
+  let budgetText;
+  if (!cap) {
+    budgetText = "還沒有上限：填可接受虧損，或直接填上限。";
+  } else {
+    budgetText = (budget ? "上限 " : "還沒填上限，暫用一年最壞的建議 ") + money(cap) + "；已投入 " + money(invested) + "，";
+    budgetText += invested > cap ? "已超過上限 " + money(invested - cap) + "。" : "還可投入 " + money(left) + "。";
+    if (caps && budget > caps.y1) budgetText += " ⚠ 上限高於依可接受虧損算的建議，一年最壞情況下可能虧超過 " + money(loss) + "。";
   }
   PLAN_UI.budgetOut.textContent = budgetText;
 
-  // 3. 行動條件（數字跟著即時價走）
-  PLAN_UI.condPullback.textContent =
-    "回檔達 " + firstPct + "%" + (firstPrice ? "（約 " + fmtPrice(firstPrice, target) + unit + "）" : "") + "才考慮第一筆，之後照站上的分批紀律";
-  PLAN_UI.condPriorLow.textContent = priorLow
-    ? "跌破起漲前低 " + fmtPrice(priorLow.price, target) + unit + "時停止加碼、重新評估"
-    : "跌破起漲前低時停止加碼、重新評估" + (priorBroken ? "（目前已跌破所有前低）" : "");
-  PLAN_UI.condLossLimit.textContent = lossPrice
-    ? "比現在跌超過 " + maxLoss + "%（約 " + fmtPrice(lossPrice, target) + unit + "）時，重新檢視整份計畫"
-    : "跌超過我能接受的虧損時，重新檢視整份計畫";
-  PLAN_UI.stageOut.innerHTML = "";
-  PLAN_UI.stageOut.appendChild(document.createTextNode(name + " 現價 "));
-  PLAN_UI.stageOut.appendChild(el("b", { textContent: fmtPrice(price, target) + unit }));
-  if (ps) {
-    PLAN_UI.stageOut.appendChild(document.createTextNode("，從近 30 天高點回檔 " + fmt(ps.pullback_pct, 1) + "%，目前落在「" + ps.stage + "」。"));
+  // 3. 進場方式
+  const opt = ENTRY_OPTIONS.find((item) => item[0] === PLAN.entry);
+  if (!opt) {
+    PLAN_UI.entryOut.textContent = "一次買進的歷史平均報酬最高，但可能買完就下跌；分 6～12 個月買比較不會全部買在高點，平均會少賺一些。兩種都可以，看你比較怕哪一種懊悔。";
+  } else if (!cap) {
+    PLAN_UI.entryOut.textContent = opt[1] + "：先決定上限，才算得出每期金額。";
+  } else {
+    const each = left / opt[2];
+    PLAN_UI.entryOut.textContent =
+      opt[1] + (opt[2] > 1 ? "：每期約 " + money(each) + "，共 " + opt[2] + " 期" : "：一次投入 " + money(left)) +
+      "（以現價 " + fmtPrice(price, target) + unit + "約可買 " + Math.floor(each / price).toLocaleString("en-US") + (target.code === "TBBGOLD" ? " 公克" : " 股") + (opt[2] > 1 ? "／期" : "") + "）。" +
+      (opt[2] > 1 ? "分批是為了降低懊悔，不是為了賺更多。" : "");
   }
+  PLAN_UI.condLossLimit.textContent = loss ? "虧損超過我能接受的 " + money(loss) + " 時，重新檢視整份計畫" : "虧損超過我能接受的金額時，重新檢視整份計畫";
 
   // 4. 下跌情境
+  const base = cap || 100000;
   const table = PLAN_UI.dropTable;
   table.innerHTML = "";
   const head = el("tr", {});
-  ["價格下跌", "價格約", budget ? "總預算可能虧損" : "每 10 萬元可能虧損"].forEach((text) => head.appendChild(el("th", { textContent: text })));
+  ["價格下跌", "價格約", cap ? "上限全部投入可能虧損" : "每 10 萬元可能虧損"].forEach((text) => head.appendChild(el("th", { textContent: text })));
   table.appendChild(head);
-  const base = budget || 100000;
-  PLAN_DROPS.forEach((pct) => {
-    const row = el("tr", { className: maxLoss && pct > maxLoss ? "over" : "" });
-    row.appendChild(el("td", { textContent: "跌 " + pct + "%" + (maxLoss && pct > maxLoss ? "（超過可接受）" : "") }));
-    row.appendChild(el("td", { textContent: fmtPrice(price * (1 - pct / 100), target) + unit }));
-    row.appendChild(el("td", { textContent: money((base * pct) / 100) }));
+  planDrops(PLAN.code).forEach((d) => {
+    const lossHere = (base * d[0]) / 100;
+    const over = loss && cap && lossHere > loss;
+    const row = el("tr", { className: over ? "over" : "" });
+    row.appendChild(el("td", { textContent: "跌 " + d[0] + "%" + d[1] + (over ? "（超過可接受）" : "") }));
+    row.appendChild(el("td", { textContent: fmtPrice(price * (1 - d[0] / 100), target) + unit }));
+    row.appendChild(el("td", { textContent: money(lossHere) }));
     table.appendChild(row);
   });
   PLAN_UI.dropNote.textContent =
-    "以目前價格、總預算全部投入估算；分批買進的實際平均成本會不同。" +
-    (PLAN.code === "00708L" ? "00708L 是 2 倍槓桿：金價跌 10%，它大約跌 20%（每日重設，實際會偏離）。" : "");
+    "以目前價格、上限全部投入估算；分批買進的平均成本會不同。最壞跌幅來自" + RISK_REF.source + "，未來可能更深。" +
+    (PLAN.code === "00708L" ? "00708L 是 2 倍槓桿，最壞跌幅用 2 倍粗估（每日重設，實際會偏離）。" : "");
   const moneyWarnings = [];
   if (PLAN.needMoney !== "no") {
-    moneyWarnings.push("持有期間" + (PLAN.needMoney === "yes" ? "一定" : "可能") + "會用到這筆錢：下跌時可能被迫在低點賣出。建議把會用到的部分移出總預算，只用短期內不會動用的錢。");
-  }
-  if (maxLoss && budget && maxLoss < 10) {
-    moneyWarnings.push("可接受虧損低於 10%：黃金一年內跌 10% 以上並不少見，可以考慮降低總預算。");
+    moneyWarnings.push("持有期間" + (PLAN.needMoney === "yes" ? "一定" : "可能") + "會用到這筆錢：下跌時可能被迫在低點賣出。建議把會用到的部分移出上限，只用短期內不會動用的錢。");
   }
   PLAN_UI.moneyWarn.textContent = moneyWarnings.join(" ");
   PLAN_UI.moneyWarn.hidden = moneyWarnings.length === 0;
@@ -1941,20 +1956,18 @@ function updatePlanOutputs() {
   lines.push("");
   lines.push("1. 購買目的：" + optionLabel(PLAN_PURPOSES, PLAN.purpose) + "；預計持有 " + optionLabel(PLAN_HORIZONS, PLAN.horizon) + "。" + (PLAN.purposeNote ? "備註：" + PLAN.purposeNote : ""));
   lines.push(
-    "2. 投入邊界：" + name + "；總預算 " + (budget ? money(budget) : "（未填）") +
-      (monthly ? "；每月定期 " + money(monthly) : "") + (extra ? "；額外加碼預算 " + money(extra) : "") + "。"
+    "2. 投入邊界：" + name + "；最多能接受虧 " + (loss ? money(loss) : "（未填）") +
+      (caps ? "（建議上限：一年最壞 " + money(caps.y1) + "／歷史最大跌幅 " + money(caps.max) + "）" : "") +
+      "；我的上限 " + (budget ? money(budget) : "（未填）") + "；目前已投入 " + money(invested) + "。"
   );
-  lines.push("3. 行動條件：");
-  if (PLAN.conditions.pullback) lines.push("・" + PLAN_UI.condPullback.textContent);
-  if (PLAN.conditions.priorLow) lines.push("・" + PLAN_UI.condPriorLow.textContent);
-  if (PLAN.conditions.keepMonthly) lines.push("・" + PLAN_UI.condKeepMonthly.textContent);
+  lines.push("3. 進場方式：" + (opt ? PLAN_UI.entryOut.textContent : "還沒決定。"));
+  if (PLAN.conditions.keepSchedule) lines.push("・" + PLAN_UI.condKeepSchedule.textContent);
+  if (PLAN.conditions.overCap) lines.push("・" + PLAN_UI.condOverCap.textContent);
   if (PLAN.conditions.lossLimit) lines.push("・" + PLAN_UI.condLossLimit.textContent);
   if (PLAN.customCondition) lines.push("・" + PLAN.customCondition);
   lines.push(
-    "4. 下跌情境：以目前 " + fmtPrice(price, target) + unit + "估算，" +
-      PLAN_DROPS.map((pct) => "跌 " + pct + "% 約虧 " + money((base * pct) / 100)).join("、") +
-      (budget ? "" : "（以每 10 萬元計）") + "。" +
-      (maxLoss ? "我最多能接受虧損 " + maxLoss + "%" + (budget ? "（約 " + money((budget * maxLoss) / 100) + "）" : "") + "。" : "") +
+    "4. 下跌情境：以目前 " + fmtPrice(price, target) + unit + "、" + (cap ? "上限 " + money(cap) : "每 10 萬元") + "估算，" +
+      planDrops(PLAN.code).map((d) => "跌 " + d[0] + "%" + d[1] + "約虧 " + money((base * d[0]) / 100)).join("、") + "。" +
       "持有期間" + optionLabel(PLAN_NEED_MONEY, PLAN.needMoney) + "這筆錢。"
   );
   const chosenTriggers = PLAN_TRIGGERS.filter((item) => PLAN.triggers[item[0]]).map((item) => item[1]);
@@ -1965,6 +1978,11 @@ function updatePlanOutputs() {
   lines.push("");
   lines.push("這份計畫依金羅盤 " + (SITE_DATA.generated_at || "").slice(0, 10) + " 的資料試算，僅供個人規劃參考，不構成投資建議。");
   PLAN_UI.summaryText.textContent = lines.join("\n");
+
+  // 上面的上限卡也跟著更新
+  const capEl = document.getElementById("cap-section");
+  const viewTarget = SITE_DATA.targets[currentTargetCode];
+  if (capEl && viewTarget) capEl.replaceWith(renderCapSection(viewTarget));
 }
 
 // ---- AI 小幫手「金福企」（聊天視窗）-------------------------------------------
@@ -2064,13 +2082,11 @@ function scrollAssistantTo(bubble) {
 
 function assistantSuggestions() {
   const target = SITE_DATA.targets[currentTargetCode];
-  const ps = target && target.indicators.pullback_stage;
-  const stage = ps ? STAGE_SHORT[stageIndex(ps.stage)] : null;
   const name = target ? shortName(target) : "這個標的";
   return [
-    stage ? "為什麼「" + name + "」現在是「" + stage + "」階段？" : "現在是什麼階段？",
+    "「" + name + "」現在價格算高還是低？",
     "RSI、布林通道、MACD 各代表什麼？",
-    "我有 10 萬元，幫我算分批計畫",
+    "我最多能接受虧 3 萬，黃金可以放多少？",
     "存摺和 ETF 哪個成本低？",
     "我是新手，要怎麼開始買黃金？",
     "「我的黃金購買計畫」要怎麼填？",
@@ -2153,7 +2169,7 @@ function initAssistant() {
 
   addAssistantBubble(
     "assistant",
-    "嗨，我是金福企，金羅盤的 AI 小幫手。可以幫你：\n• 解釋指標和目前的階段\n• 試算分批計畫（告訴我預算）\n• 比較黃金存摺和 ETF 的成本\n• 新手開戶導覽\n• 說明下方「我的黃金購買計畫」怎麼填\n點下面的問題，或直接輸入。"
+    "嗨，我是金福企，金羅盤的 AI 小幫手。可以幫你：\n• 解釋指標和目前的價格位置\n• 算出你的黃金上限（告訴我能接受虧多少）\n• 比較黃金存摺和 ETF 的成本\n• 新手開戶導覽\n• 說明下方「我的黃金購買計畫」怎麼填\n點下面的問題，或直接輸入。"
   );
   updateAssistantChips();
   document.body.appendChild(fab);

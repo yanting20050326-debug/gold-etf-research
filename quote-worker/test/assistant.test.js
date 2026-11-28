@@ -4,7 +4,7 @@ import {
   LIMITS,
   buildSnapshot,
   buildSystemPrompt,
-  calcSplitPlan,
+  calcPositionPlan,
   checkRateLimit,
   compareCosts,
   isAllowedOrigin,
@@ -97,47 +97,49 @@ test("validateChatRequest：各種不合法輸入都被擋下", () => {
   assert.equal(validateChatRequest({ messages: heavy }).error, "message_too_long");
 });
 
-test("buildSnapshot：每個標的帶有現價、漲跌幅、階段與起漲前低狀態", () => {
+test("buildSnapshot：每個標的帶有現價、漲跌幅、回檔描述，不再帶紀律階段", () => {
   const snap = buildSnapshot(site());
   assert.equal(snap.標的.TBBGOLD.現價, 4131);
   assert.equal(snap.標的.TBBGOLD.今日漲跌幅_百分比, 0.56);
   assert.equal(snap.標的.TBBGOLD.台企銀牌價.價差, 46);
-  assert.equal(snap.標的["00635U"].起漲前低, "已跌破所有前低（趨勢轉弱）");
+  assert.equal(snap.標的.TBBGOLD.從30日高點回檔_百分比, 6.18);
+  assert.equal(snap.標的.TBBGOLD.回檔階段, undefined);
+  assert.equal(snap.標的.TBBGOLD.起漲前低, undefined);
   assert.equal(snap.標的["00635U"].價格類型, "盤中即時價");
   assert.equal(snap.標的.TBBGOLD.價格類型, "銀行牌價（本行賣出價）");
 });
 
-test("calcSplitPlan：台企銀存摺依 30 日高點與門檻算出觸發價與數量", () => {
-  const plan = calcSplitPlan(site(), { code: "TBBGOLD", budget: 100000 });
-  assert.equal(plan.三十日高點, 4403);
-  const [first, add1, add2, last] = plan.分批;
-  assert.equal(first.觸發價, 4271); // 4403 × 0.97，整數元
-  assert.equal(add1.觸發價, 4227); // × 0.96
-  assert.equal(add2.觸發價, 4139); // × 0.94
-  assert.equal(last.觸發價, 4007); // × 0.91
-  assert.deepEqual([first.投入金額, add1.投入金額, add2.投入金額, last.投入金額], [20000, 20000, 20000, 40000]);
-  assert.equal(first.約可買數量, Math.floor(20000 / 4271));
-  assert.equal(first.數量單位, "公克");
-  assert.equal(first.目前狀態, "回檔幅度已到"); // 目前回檔 6.18%
-  assert.equal(add2.目前狀態, "回檔幅度已到");
-  assert.equal(last.目前狀態, "尚未到");
-  assert.ok(plan.假設四批都在觸發價成交.平均成本 > 0);
-  assert.equal(plan.分批獲利參考.length, 3);
+test("calcPositionPlan：由可接受虧損算出兩種上限，並列出三種進場方式的每期金額", () => {
+  const plan = calcPositionPlan(site(), { code: "TBBGOLD", lossAmount: 30000 });
+  assert.deepEqual(plan.建議黃金上限, { 依一年最壞: 103000, 依歷史最大跌幅: 68000 }); // 30000÷29.1%、÷44.4%，取到千元
+  assert.equal(plan.黃金上限, 103000);
+  assert.match(plan.黃金上限來源, /一年最壞/);
+  assert.deepEqual(plan.進場方式.map((e) => e.期數), [1, 6, 12]);
+  assert.equal(plan.進場方式[0].每期金額, 103000);
+  assert.equal(plan.進場方式[0].以現價約可買數量_每期, 24); // 103000 ÷ 4131
+  assert.equal(plan.觸發價, undefined);
 });
 
-test("calcSplitPlan：槓桿標的的門檻乘上倍數", () => {
-  const plan = calcSplitPlan(site(), { code: "00708L", budget: 50000 });
-  assert.deepEqual(plan.分批.map((s) => s.回檔門檻_百分比), [6, 8, 12, 18]);
-  assert.equal(plan.分批[0].觸發價, 65.8); // 70 × 0.94
-  assert.equal(plan.分批[0].數量單位, "股");
-  assert.equal(plan.分批[0].目前狀態, "尚未到");
+test("calcPositionPlan：使用者自設上限、已投入、選定進場方式；超過上限會標出", () => {
+  const plan = calcPositionPlan(site(), { code: "TBBGOLD", budget: 120000, invested: 30000, entry: "m6" });
+  assert.equal(plan.黃金上限, 120000);
+  assert.equal(plan.還可投入, 90000);
+  assert.equal(plan.進場方式.length, 1);
+  assert.equal(plan.進場方式[0].每期金額, 15000);
+  assert.deepEqual(plan.上限全部投入時的最壞情境虧損, { 一年最壞: 34920, 歷史最大跌幅: 53280 });
+  const over = calcPositionPlan(site(), { code: "TBBGOLD", budget: 50000, invested: 80000 });
+  assert.equal(over.還可投入, 0);
+  assert.equal(over.超過上限, 30000);
 });
 
-test("calcSplitPlan：國際金價、不存在的標的、不合理預算都回錯誤而不是亂算", () => {
-  assert.match(calcSplitPlan(site(), { code: "GCF", budget: 1000 }).error, /無法在台灣直接買賣/);
-  assert.match(calcSplitPlan(site(), { code: "NOPE", budget: 1000 }).error, /找不到標的/);
-  assert.match(calcSplitPlan(site(), { code: "TBBGOLD", budget: 0 }).error, /預算/);
-  assert.match(calcSplitPlan(site(), { code: "TBBGOLD", budget: "abc" }).error, /預算/);
+test("calcPositionPlan：00708L 用 2 倍粗估最壞跌幅；國際金價、不存在的標的、沒給金額都回錯誤", () => {
+  const lev = calcPositionPlan(site(), { code: "00708L", lossAmount: 30000 });
+  assert.deepEqual(lev.歷史最壞跌幅_百分比.一年最壞, 58.2);
+  assert.match(lev.提醒, /2 倍/);
+  assert.match(calcPositionPlan(site(), { code: "GCF", budget: 1000 }).error, /無法在台灣直接買賣/);
+  assert.match(calcPositionPlan(site(), { code: "NOPE", budget: 1000 }).error, /找不到標的/);
+  assert.match(calcPositionPlan(site(), { code: "TBBGOLD", budget: 0 }).error, /虧多少錢/);
+  assert.match(calcPositionPlan(site(), { code: "TBBGOLD", budget: "abc" }).error, /虧多少錢/);
 });
 
 test("compareCosts：存摺用價差、ETF 用手續費加證交稅，折扣會反映", () => {
@@ -199,12 +201,14 @@ test("parseDiscount：6 折、6.5 折、65 折；沒提或不合理回 null", ()
   assert.equal(parseDiscount("0 折"), null);
 });
 
-test("planToolRun：分批題由程式解析預算並預先試算（數字來自工具，不是模型）", () => {
+test("planToolRun：買多少的題目由程式解析金額並預先試算；提到「虧」就當作可接受虧損", () => {
   const run = planToolRun([{ role: "user", content: "我有 10 萬元，要買台企銀黃金存摺，怎麼分批？" }], "TBBGOLD", site());
-  assert.equal(run.name, "calc_split_plan");
+  assert.equal(run.name, "calc_position_plan");
   assert.deepEqual(run.args, { code: "TBBGOLD", budget: 100000 });
-  assert.equal(run.result.分批[0].觸發價, 4271);
-  assert.equal(run.result.分批.length, 4);
+  assert.equal(run.result.進場方式.length, 3);
+  const loss = planToolRun([{ role: "user", content: "我最多能接受虧 3 萬，黃金可以放多少？" }], "TBBGOLD", site());
+  assert.deepEqual(loss.args, { code: "TBBGOLD", lossAmount: 30000 });
+  assert.equal(loss.result.建議黃金上限.依一年最壞, 103000);
 });
 
 test("planToolRun：標的由題目決定，其次是目前在看的標的", () => {
@@ -249,7 +253,7 @@ test("runConversation：預先試算的結果放進提示詞，且不再給模�
   const bodies = [];
   const callModel = async (body) => {
     bodies.push(body);
-    return chatReply("第一筆 4271 元。");
+    return chatReply("上限 10 萬元。");
   };
   const reply = await runConversation({
     messages: [{ role: "user", content: "10 萬怎麼分批？" }],
@@ -257,14 +261,14 @@ test("runConversation：預先試算的結果放進提示詞，且不再給模�
     focusCode: "TBBGOLD",
     callModel,
   });
-  assert.equal(reply, "第一筆 4271 元。");
+  assert.equal(reply, "上限 10 萬元。");
   assert.equal(bodies.length, 1);
   assert.equal(bodies[0].tools, undefined);
   assert.equal(bodies[0].chat_template_kwargs.enable_thinking, false); // 推理模型要關思考，否則 token 全花在思考上
   const [system, user] = bodies[0].messages;
   assert.equal(system.role, "system");
   assert.ok(system.content.includes("【本題試算結果】"));
-  assert.ok(system.content.includes('"觸發價":4271'));
+  assert.ok(system.content.includes('"黃金上限":100000'));
   assert.deepEqual(user, { role: "user", content: "10 萬怎麼分批？" });
 });
 
@@ -272,8 +276,8 @@ test("runConversation：一般問題給工具；模型要求呼叫時在本地�
   const bodies = [];
   const callModel = async (body) => {
     bodies.push(JSON.parse(JSON.stringify(body)));
-    if (bodies.length === 1) return chatReply("", [toolCall("calc_split_plan", { code: "TBBGOLD", budget: 100000 })]);
-    return chatReply("第一筆約 4,271 元。");
+    if (bodies.length === 1) return chatReply("", [toolCall("calc_position_plan", { code: "TBBGOLD", budget: 100000 })]);
+    return chatReply("上限 10 萬元。");
   };
   const reply = await runConversation({
     messages: [{ role: "user", content: "如果照紀律，我手上資金該怎麼用？" }],
@@ -281,7 +285,7 @@ test("runConversation：一般問題給工具；模型要求呼叫時在本地�
     focusCode: "TBBGOLD",
     callModel,
   });
-  assert.equal(reply, "第一筆約 4,271 元。");
+  assert.equal(reply, "上限 10 萬元。");
   assert.equal(bodies.length, 2);
   assert.equal(bodies[0].tools.length, 2);
   assert.equal(bodies[0].tools[0].type, "function");
@@ -289,11 +293,11 @@ test("runConversation：一般問題給工具；模型要求呼叫時在本地�
   const second = bodies[1].messages;
   const assistantTurn = second[second.length - 2];
   assert.equal(assistantTurn.role, "assistant");
-  assert.equal(assistantTurn.tool_calls[0].function.name, "calc_split_plan");
+  assert.equal(assistantTurn.tool_calls[0].function.name, "calc_position_plan");
   const toolTurn = second[second.length - 1];
   assert.equal(toolTurn.role, "tool");
   assert.equal(toolTurn.tool_call_id, "call_1");
-  assert.equal(JSON.parse(toolTurn.content).分批[0].觸發價, 4271);
+  assert.equal(JSON.parse(toolTurn.content).黃金上限, 100000);
 });
 
 test("runConversation：工具參數壞掉或是物件都能處理，未知工具回錯誤給模型", async () => {

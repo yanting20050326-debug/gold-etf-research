@@ -1,9 +1,9 @@
 // 「個人化計畫解讀」：依客戶自己的購買計畫＋站上最新行情，告訴他「你的計畫現在走到哪」。
-// 跟分批試算一樣的分工：所有數字由這裡的程式算好（觸發價到了沒、離前低多遠、
-// 可接受虧損對應的價位、幾個月投滿、離回顧日幾天），模型只負責把這些事實寫成白話，
-// 不准改數字、不給買賣指令。計畫欄位沿用 plan_draft.js 的同一套驗證。
+// v3 紀律：先決定黃金上限、再選進場方式、定期檢視（docs/分批紀律_v2_設計稿.md）。
+// 所有數字由程式算好（上限、已投入、還剩多少、每期金額、最壞情境、離回顧日幾天），
+// 模型只負責寫成白話，不准改數字、不給買賣指令、不談買點。計畫欄位沿用 plan_draft.js 的驗證。
 
-import { calcSplitPlan } from "./assistant.js";
+import { calcPositionPlan } from "./position.js";
 import { sanitizePlanDraft } from "./plan_draft.js";
 
 const TRADABLE = ["TBBGOLD", "00635U", "00708L"];
@@ -33,63 +33,53 @@ function daysBetween(fromIso, toIso) {
   return Number.isFinite(ms) ? Math.round(ms / 86400000) : null;
 }
 
+const ENTRY_LABEL = { lump: "一次買進", m6: "分 6 個月買進", m12: "分 12 個月買進" };
+
 // 全部用站上資料與客戶計畫算出來的事實；模型只能照這些寫。
 export function computePlanFacts(site, plan, todayIso) {
   const target = site?.targets?.[plan.code];
   if (!target) return { error: "找不到這個標的的資料。" };
   const digits = target.price_digits ?? 2;
-  const unit = plan.code === "TBBGOLD" ? "元／公克" : "元";
   const price = target.latest?.close;
+  if (!Number.isFinite(price)) return { error: "這個標的的資料不足，無法解讀。" };
   const ps = target.indicators?.pullback_stage;
-  if (!Number.isFinite(price) || !ps) return { error: "這個標的的資料不足，無法解讀。" };
 
   const facts = {
     標的: target.display_name,
     現價: round(price, digits),
-    價格單位: unit,
-    從30日高點回檔_百分比: round(ps.pullback_pct, 1),
-    目前階段: ps.stage,
+    價格單位: plan.code === "TBBGOLD" ? "元／公克" : "元",
+    ...(ps ? { 價格描述_僅供參考: `比近 30 天最高點低 ${round(ps.pullback_pct, 1)}%` } : {}),
     購買目的: PURPOSE_LABEL[plan.purpose] ?? "未填",
     預計持有: HORIZON_LABEL[plan.horizon] ?? "未填",
   };
 
-  // 觸發價：有總預算就連同每批金額一起算（沿用分批試算的同一支程式），沒有就只列價位。
-  const split = calcSplitPlan(site, { code: plan.code, budget: plan.budget ?? 100000 });
-  if (!split.error) {
-    facts.紀律分批 = split.分批.map((s) => ({
-      階段: s.階段,
-      觸發價: s.觸發價,
-      ...(plan.budget ? { 這批金額: s.投入金額 } : {}),
-      目前: s.目前狀態 === "回檔幅度已到" ? "已到" : "還沒到",
-    }));
-    const reached = facts.紀律分批.filter((s) => s.目前 === "已到").length;
-    facts.價格已到觸發價的批數 = `${reached} / ${facts.紀律分批.length}`;
-    const next = facts.紀律分批.find((s) => s.目前 === "還沒到");
-    if (next) facts.下一個觸發價 = `${next.階段} ${next.觸發價}`;
-    else facts.觸發價狀態 = "四批的觸發價都已到，紀律的最後一批要求等重新轉強";
+  if (plan.lossAmount || plan.budget) {
+    const pos = calcPositionPlan(site, { code: plan.code, lossAmount: plan.lossAmount, budget: plan.budget, invested: plan.invested, entry: plan.entry });
+    if (!pos.error) {
+      if (pos.可接受虧損) facts.可接受虧損 = pos.可接受虧損;
+      if (pos.建議黃金上限) facts.依可接受虧損算的建議上限 = pos.建議黃金上限;
+      facts.黃金上限 = pos.黃金上限;
+      facts.黃金上限來源 = pos.黃金上限來源;
+      facts.目前已投入 = pos.目前已投入;
+      facts.還可投入 = pos.還可投入;
+      facts.已用掉上限的百分比 = pos.黃金上限 > 0 ? round((pos.目前已投入 / pos.黃金上限) * 100) : null;
+      if (pos.超過上限) facts.超過上限 = pos.超過上限;
+      facts.上限全部投入時的最壞情境虧損 = pos.上限全部投入時的最壞情境虧損;
+      if (plan.entry) {
+        const e = pos.進場方式[0];
+        facts.進場方式 = { 方式: e.方式, 每期金額: e.每期金額, 期數: e.期數 };
+      } else {
+        facts.進場方式 = "未選";
+      }
+      if (pos.可接受虧損 && pos.黃金上限 && pos.建議黃金上限 && pos.黃金上限 > pos.建議黃金上限.依一年最壞) {
+        facts.上限檢查 = "你設定的上限高於依可接受虧損算出的建議上限（一年最壞情境），下跌時虧損可能超過你能接受的金額";
+      }
+    }
+  } else {
+    facts.黃金上限 = "未填（先填可接受虧損，網站會算出建議上限）";
   }
-  if (!plan.budget) facts.總預算 = "未填（分批金額無法計算）";
-  else facts.總預算 = plan.budget;
-
-  const prior = target.indicators?.prior_low;
-  if (prior?.price) {
-    facts.起漲前低 = prior.price;
-    facts.距離起漲前低_百分比 = round(((price - prior.price) / price) * 100, 1);
-  } else if (target.indicators?.prior_low_broken) {
-    facts.起漲前低 = "已跌破所有前低（依紀律應停止加碼、重新評估）";
-  }
-
-  if (plan.maxLossPct) {
-    facts.可接受虧損 = {
-      百分比: plan.maxLossPct,
-      以現價估算的對應價位: round(price * (1 - plan.maxLossPct / 100), digits),
-      ...(plan.budget ? { 以總預算估算的金額: round((plan.budget * plan.maxLossPct) / 100) } : {}),
-    };
-  }
-  if (plan.monthly && plan.budget) facts.定期投入 = { 每月: plan.monthly, 約幾個月投滿總預算: Math.floor(plan.budget / plan.monthly) };
-  if (plan.extra) facts.額外加碼預算 = plan.extra;
-  if (plan.customCondition) facts.自訂條件 = plan.customCondition;
   facts.持有期間會用到這筆錢 = NEED_MONEY_LABEL[plan.needMoney] ?? "未填";
+  if (plan.customCondition) facts.自訂規則 = plan.customCondition;
 
   facts.回顧 = { 頻率: REVIEW_LABEL[plan.reviewEvery] ?? "未填" };
   if (plan.nextReview) {
@@ -101,6 +91,7 @@ export function computePlanFacts(site, plan, todayIso) {
   const reminders = [];
   if (plan.code === "00708L" && plan.horizon && plan.horizon !== "lt1") reminders.push("00708L 是 2 倍槓桿、每日重設，長期持有會偏離金價走勢");
   if (plan.needMoney === "yes" || plan.needMoney === "maybe") reminders.push("持有期間可能用到這筆錢，下跌時可能被迫在低點賣出");
+  if (facts.超過上限) reminders.push("目前已投入超過你設定的黃金上限");
   if (facts.回顧.距今天數 !== undefined && facts.回顧.距今天數 <= 0) reminders.push("已經到了回顧日，該重新檢視計畫");
   if (reminders.length) facts.提醒 = reminders;
   facts.資料時間 = site?.generated_at ?? null;
@@ -113,9 +104,9 @@ export function buildPlanReviewPrompt(facts) {
 
 規則：
 1. 只能使用下面的事實，數字逐項照抄，不可改動、不可重算、不可補充事實裡沒有的資訊。
-2. 寫 3～5 點，每點一行、以「・」開頭，每點 50 字內；先講目前走到哪（已到幾批、下一個觸發價），再講風險（離前低、可接受虧損的價位），最後講回顧時間與提醒。
-3. 只描述「對照你的計畫，目前是什麼狀態」，不給買賣指令，不要寫「建議買進」「可以加碼」「應該賣出」。
-   「已到」只代表價格到了紀律的觸發價，不代表你已經買進；要寫「價格已到第幾批的觸發價」，不可以寫「已完成」「已買進」。
+2. 寫 3～5 點，每點一行、以「・」開頭，每點 50 字內；先講上限與進度（上限多少、已投入多少、還可投入多少、進場方式每期多少），再講風險（上限全部投入時的最壞情境虧損、上限檢查），最後講回顧時間與提醒。
+3. 只描述「對照你的計畫，目前是什麼狀態」，不給買賣指令、不談買點或價格會不會漲跌，不要寫「建議買進」「可以加碼」「應該賣出」「現在是好時機」。
+   最壞情境是依歷史最壞跌幅估算，要寫「歷史最壞情境下」，並提醒未來可能更差。
 4. 最後一行固定寫：「・以上依你的計畫與目前資料整理，要不要行動由你決定。」
 5. 不要用 markdown 符號（例如 ** 或 #），對客戶用「你」。
 

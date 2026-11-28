@@ -168,7 +168,7 @@ test("/plan 成功：回傳驗證後的欄位，模型多給的鍵與不合法�
   assert.equal(res.status, 200);
   assert.equal(res.headers.get("Access-Control-Allow-Origin"), ORIGIN);
   const body = await res.json();
-  assert.deepEqual(body.draft, { purpose: "goal", horizon: "3to5", budget: 200000, maxLossPct: 10 });
+  assert.deepEqual(body.draft, { purpose: "goal", horizon: "3to5", budget: 200000, lossAmount: 20000 });
   assert.equal(ai.calls[0].model, AI_MODEL);
   assert.equal(ai.calls[0].body.messages[1].content, "五年後存教育基金，總預算 20 萬，最多虧一成");
 });

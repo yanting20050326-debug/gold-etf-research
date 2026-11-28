@@ -1,10 +1,12 @@
 // AI 小幫手的核心邏輯（純函式，不碰網路，方便單元測試）。
 //
 // 設計原則：
-// - 「算數」交給這裡的函式，不交給語言模型：分批計畫、成本比較都是確定性的計算，
+// - 「算數」交給這裡的函式，不交給語言模型：黃金上限、每期金額、成本比較都是確定性的計算，
 //   模型只負責用白話解釋結果，避免它自己心算出錯。
 // - 只根據站上已發布的資料與下面寫死的、已查證的開戶規則回答，不知道就說不知道。
-// - 不給買賣指令；可以說明「依紀律目前落在哪一階段」。
+// - 不給買賣指令；紀律是 v3「先決定黃金上限、再選進場方式」，不算觸發價（見 position.js）。
+
+import { calcPositionPlan, RISK_REF } from "./position.js";
 
 export const ALLOWED_ORIGINS = [
   "https://yanting20050326-debug.github.io",
@@ -15,7 +17,7 @@ export const ALLOWED_ORIGINS = [
 export const LIMITS = {
   maxMessages: 8,
   maxMessageChars: 500, // 使用者每則
-  maxAssistantChars: 1500, // 小幫手自己的回覆（分批計畫會比較長），下一輪會被帶回來
+  maxAssistantChars: 1500, // 小幫手自己的回覆（上限試算會比較長），下一輪會被帶回來
   maxTotalChars: 5000,
   perIpWindowSeconds: 600,
   perIpMaxRequests: 15,
@@ -23,15 +25,6 @@ export const LIMITS = {
   dailyMaxRequests: 200,
   maxToolRounds: 3,
 };
-
-// 回檔門檻（％）與各階段投入比例，跟網站的紀律一致（槓桿標的門檻乘上 pullback_scale）。
-const PULLBACK_STEPS = [
-  { stage: "第一筆", thresholdPct: 3, allocationPct: 20, condition: "回檔到位即可" },
-  { stage: "加碼一", thresholdPct: 4, allocationPct: 20, condition: "前提：趨勢沒壞（現價在月均線上且未破前低）" },
-  { stage: "加碼二", thresholdPct: 6, allocationPct: 20, condition: "前提：出現止跌（力道回升且沒再創新低）" },
-  { stage: "最後一批", thresholdPct: 9, allocationPct: 40, condition: "前提：重新轉強（MACD 黃金交叉），不要無限攤平" },
-];
-const TAKE_PROFIT_PCTS = [5, 8, 11];
 
 const round = (value, digits = 2) => {
   const f = 10 ** digits;
@@ -82,7 +75,6 @@ const orNull = (value, digits) => (value === null || value === undefined ? null 
 export function summarizeTarget(target) {
   const ind = target.indicators ?? {};
   const ps = ind.pullback_stage;
-  const sig = ind.stage_signals ?? {};
   return {
     代碼: target.code,
     名稱: target.display_name,
@@ -94,14 +86,8 @@ export function summarizeTarget(target) {
       ? { 賣出價: target.passbook_quote.sell, 買進價: target.passbook_quote.buy, 價差: target.passbook_quote.spread, 掛牌時間: target.passbook_quote.listed_at }
       : undefined,
     槓桿倍數: target.pullback_scale ?? 1,
-    回檔階段: ps ? ps.stage : null,
     從30日高點回檔_百分比: ps ? round(ps.pullback_pct, 2) : null,
     三十日高點: ps ? ps.recent_high : null,
-    階段提示: ps ? ps.hint : null,
-    起漲前低: ind.prior_low ? { 價格: ind.prior_low.price, 幾天前: ind.prior_low.days_ago } : ind.prior_low_broken ? "已跌破所有前低（趨勢轉弱）" : "資料不足",
-    趨勢沒壞: sig.trend_intact ?? null,
-    已止跌: sig.momentum_stabilizing ?? null,
-    MACD黃金交叉: sig.macd_golden_cross ?? null,
     RSI14: orNull(ind.rsi14, 1),
     MA20: orNull(ind.ma20, 2),
     布林通道: ind.bollinger ? { 下緣: orNull(ind.bollinger.lower, 2), 上緣: orNull(ind.bollinger.upper, 2) } : null,
@@ -146,60 +132,9 @@ function summarizeDrivers(drivers) {
   return { 市場數字, 國際新聞綜合 };
 }
 
-// ---- 工具：分批計畫 ------------------------------------------------------
+// ---- 工具：部位上限與進場方式（v3 紀律，計算在 position.js）--------------------
 
-export function calcSplitPlan(site, args) {
-  const code = args?.code;
-  const budget = Number(args?.budget);
-  const target = site?.targets?.[code];
-  if (!target) return { error: `找不到標的 ${code}` };
-  if (code === "GCF") return { error: "國際金價（COMEX 期貨）無法在台灣直接買賣，請改選台企銀黃金存摺、00635U 或 00708L。" };
-  if (!Number.isFinite(budget) || budget <= 0) return { error: "請提供大於 0 的總預算（新台幣）。" };
-
-  const ps = target.indicators?.pullback_stage;
-  if (!ps) return { error: "這個標的的資料不足，無法計算回檔價位。" };
-  const scale = target.pullback_scale ?? 1;
-  const price = target.latest.close;
-  const unit = target.code === "TBBGOLD" ? "公克" : "股";
-  const digits = target.price_digits ?? 2;
-
-  const steps = PULLBACK_STEPS.map((step) => {
-    const thresholdPct = step.thresholdPct * scale;
-    const triggerPrice = round(ps.recent_high * (1 - thresholdPct / 100), digits);
-    const amount = round((budget * step.allocationPct) / 100, 0);
-    return {
-      階段: step.stage,
-      回檔門檻_百分比: thresholdPct,
-      觸發價: triggerPrice,
-      投入比例_百分比: step.allocationPct,
-      投入金額: amount,
-      約可買數量: Math.floor(amount / triggerPrice),
-      數量單位: unit,
-      條件: step.condition,
-      目前狀態: ps.pullback_pct >= thresholdPct ? "回檔幅度已到" : "尚未到",
-    };
-  });
-
-  const totalUnits = steps.reduce((sum, s) => sum + s.約可買數量, 0);
-  const spent = steps.reduce((sum, s) => sum + s.約可買數量 * s.觸發價, 0);
-  const avgCost = totalUnits > 0 ? round(spent / totalUnits, digits) : null;
-  return {
-    標的: target.display_name,
-    代碼: code,
-    目前價格: price,
-    三十日高點: ps.recent_high,
-    目前回檔_百分比: round(ps.pullback_pct, 2),
-    目前階段: ps.stage,
-    總預算: budget,
-    分批: steps,
-    假設四批都在觸發價成交: avgCost === null ? null : { 平均成本: avgCost, 合計數量: totalUnits, 數量單位: unit },
-    分批獲利參考:
-      avgCost === null
-        ? null
-        : TAKE_PROFIT_PCTS.map((pct) => ({ 漲幅_百分比: pct === 11 ? "10～12" : pct, 參考價: round(avgCost * (1 + pct / 100), digits) })),
-    提醒: "跌破起漲前低就停止加碼；這是依站上紀律的試算，不是買賣建議。實際成交價、手續費與價差會讓結果不同。",
-  };
-}
+export { calcPositionPlan };
 
 // ---- 工具：存摺 vs ETF 成本比較 ------------------------------------------
 
@@ -239,15 +174,17 @@ export function compareCosts(site, args) {
 
 export const TOOL_DECLARATIONS = [
   {
-    name: "calc_split_plan",
-    description: "依站上的分批紀律，替指定標的與總預算試算各階段的觸發價、投入金額、約可買數量、平均成本與分批獲利參考價。使用者問分批計畫、要買多少、什麼價位時呼叫。",
+    name: "calc_position_plan",
+    description: "依站上紀律（先決定黃金上限、再選進場方式），用可接受虧損或黃金上限試算：建議上限（兩種最壞情境）、還可投入多少、一次買進／分 6 個月／分 12 個月的每期金額與最壞情境虧損。使用者問買多少、怎麼分批、預算怎麼放時呼叫。",
     parameters: {
       type: "object",
       properties: {
         code: { type: "string", description: "標的代碼：TBBGOLD（台企銀黃金存摺）、00635U、00708L。國際金價 GCF 無法直接買賣。" },
-        budget: { type: "number", description: "總預算，單位是新台幣元的純數字。使用者說「10 萬」要填 100000，「5 萬」填 50000。" },
+        lossAmount: { type: "number", description: "最多能接受虧多少錢，新台幣元；使用者沒說就不要填。" },
+        budget: { type: "number", description: "黃金上限（最多放多少錢），新台幣元。「10 萬」填 100000。" },
+        invested: { type: "number", description: "目前已經投入多少，新台幣元；沒說就不要填。" },
       },
-      required: ["code", "budget"],
+      required: ["code"],
     },
   },
   {
@@ -264,7 +201,7 @@ export const TOOL_DECLARATIONS = [
 ];
 
 export function runTool(name, args, site) {
-  if (name === "calc_split_plan") return calcSplitPlan(site, args);
+  if (name === "calc_position_plan") return calcPositionPlan(site, args);
   if (name === "compare_costs") return compareCosts(site, args);
   return { error: `未知的工具 ${name}` };
 }
@@ -281,27 +218,27 @@ const ONBOARDING_FACTS = `【新手開戶資訊（來自臺灣企銀官網，以
 【網站上的「我的黃金購買計畫」（儀表板下方，或頁首「我的購買計畫」按鈕）】
 這區的標語是「看懂再出手，計畫陪你走」：不是只提醒有風險，而是陪使用者寫下一份可變動的購買計畫，共五步：
 1. 購買目的：為什麼買、預計持有多久。
-2. 投入邊界：總預算、每月定期投入、額外加碼預算（回檔時才動用）。
-3. 行動條件：什麼情況才重新評估，而不是看到漲跌就立即交易（例如回檔到第一筆觸發價、跌破起漲前低停止加碼、跌超過可接受虧損就重新檢視）。
+2. 投入邊界：先填「最多能接受虧多少錢」，網站用黃金的歷史最壞跌幅（一年最壞約 ${RISK_REF.spot.y1}%、歷史最大跌幅約 ${RISK_REF.spot.max}%）算出建議的黃金上限，兩個都列出，客戶自己選或手動調整；再填目前已投入多少。
+3. 進場方式：一次買進，或分 6／12 個月買進。網站照實說明：20 年回測中，回檔分批、均線等擇時規則都沒有比「單純少買一點」更好；一次買進平均報酬最高，分批是為了降低懊悔。網站不算觸發價、不提供買賣時點。
 4. 下跌情境：價格跌 5%、10%、20%、30% 時可能虧多少，以及這筆錢在持有期間會不會用到。
 5. 檢視時間：多久回顧一次、下次回顧日，以及收入變動、大筆支出、目的改變等情況出現時要重設計畫。
-計畫區最上面有「用一句話建立計畫」：使用者用一句話描述（例如「五年後存教育基金，總預算 20 萬，每月投 3000，最多虧一成」），金福企會自動填好欄位並用黃框標出，使用者再確認、修改。
+計畫區最上面有「用一句話建立計畫」：使用者用一句話描述（例如「五年後存教育基金，最多能接受虧 3 萬，已經買了 5 萬，想分 12 個月買」），金福企會自動填好欄位並用黃框標出，使用者再確認、修改。
 填完可以複製文字或列印存成 PDF；內容只存在使用者自己的瀏覽器。使用者問怎麼規劃、怎麼開始時，可以引導他去填這份計畫。`;
 
 export function buildSystemPrompt(snapshot, focusCode, planned = null) {
   const focusTarget = focusCode ? snapshot.標的[focusCode] : null;
   const focus = focusTarget ? `使用者目前在看的標的：${focusTarget.名稱}（${focusCode}）。\n` : "";
   const calc = planned
-    ? `\n【本題試算結果】（程式剛算好，用的參數：${JSON.stringify(planned.args)}。回答時數字逐項照抄，不可改動、不可重算，分批計畫要把每一批都列出來；若結果含 error，把原因白話告訴使用者）\n${JSON.stringify(planned.result)}\n`
+    ? `\n【本題試算結果】（程式剛算好，用的參數：${JSON.stringify(planned.args)}。回答時數字逐項照抄，不可改動、不可重算，進場方式有幾種就列幾種；若結果含 error，把原因白話告訴使用者）\n${JSON.stringify(planned.result)}\n`
     : "";
   return `你是「金羅盤」網站的 AI 小幫手，名字叫「金福企」，用繁體中文、白話、簡短地回答關於黃金（國際金價、台企銀黃金存摺、黃金 ETF）的問題。自我介紹時說「我是金福企」。
 
 規則：
 1. 只根據下面【站上資料】、工具計算結果與【新手開戶資訊】回答；沒有的資訊就說不知道，不要編造。【站上資料】的「影響金價的因素」裡有市場數字與「國際新聞綜合」（程式每天抓國際新聞標題、AI 整理、附來源）；被問到新聞或金價為什麼漲跌時，只能引用這份整理並說出整理日期與來源名稱，不要自己補充其他新聞或事件。
-2. 不給買賣指令，不說「你該買」「你該賣」。可以說明「依站上的分批紀律，目前落在哪一階段」「這個條件是否符合」，並提醒這是研究參考。
-3. 要算數（分批計畫、成本比較）一律呼叫工具，不要自己心算；工具回傳什麼就說什麼，數字必須逐項照抄工具結果（觸發價、金額、數量、平均成本都不可以改或重算），並講清楚假設。分批計畫要把工具回傳的每一批都列出來，不可省略。分批計畫需要預算，使用者沒說金額就先問他預算，不要自己假設。
+2. 不給買賣指令，不說「你該買」「你該賣」，也不預測買點。站上的紀律是「先決定黃金上限、再選進場方式、定期檢視」：不提供觸發價或回檔買點；被問到「現在可以買嗎、什麼價位買」時，說明本站不判斷買點，並引導他先算出自己的上限。技術指標只用來描述價格相對高或低。
+3. 要算數（黃金上限、每期金額、成本比較）一律呼叫工具，不要自己心算；數字必須逐項照抄工具結果，並講清楚假設（上限是用歷史最壞跌幅估算，未來可能更差）。上限試算需要「可接受虧損」或「上限金額」，使用者都沒說就先問他，不要自己假設。
 4. 解釋指標時先講它代表什麼，再講目前數字落在哪一區、意味著什麼；數字大小的意義要說清楚。只講資料與指標定義支持的結論，數字沒到門檻就不能說到了（例如 RSI 要低於 30 才叫超賣、高於 70 才叫超熱，37 只是偏低），也不要自己補上資料裡沒有的原因或走勢預測。
-5. 回答控制在 200 字內，除非是分批計畫表；先給結論再補充。使用者問到站外或無關的話題，禮貌拉回黃金與本站功能。
+5. 回答控制在 200 字內，除非是上限試算；先給結論再補充。使用者問到站外或無關的話題，禮貌拉回黃金與本站功能。
 6. 國際金價（COMEX）無法在台灣直接買賣，要提醒使用者改看存摺或 ETF。
 7. 站上的所有價格僅供參考：台企銀牌價的掛牌時間見資料；國際金價約延遲 10 分鐘。
 8. 輸出純文字：條列時每行以「・」開頭，不要用表格、標題或 markdown 符號（例如 ** 、# 、* 、-）。對使用者用「你」，不要用「您」。
@@ -415,7 +352,7 @@ export function planToolRun(messages, focusCode, site) {
   const latestFirst = (parse) => parse(last) ?? parse(previous);
 
   const wantsCost = /成本|划算|手續費|價差|便宜|哪個(比較)?(好|低|省)|(存摺|ETF).{0,12}(比|還是|或).{0,12}(存摺|ETF)/i.test(last);
-  const wantsPlan = /分批|分幾|試算|預算|怎麼買|怎麼分|買多少|幾公克|幾張|\d+\s*[萬元]|[一二兩三四五六七八九十]+\s*萬/.test(last);
+  const wantsPlan = /分批|分幾|試算|預算|上限|虧|怎麼買|怎麼分|買多少|幾公克|幾張|\d+\s*[萬元]|[一二兩三四五六七八九十]+\s*萬/.test(last);
 
   if (wantsCost) {
     const args = {};
@@ -426,10 +363,12 @@ export function planToolRun(messages, focusCode, site) {
     return { name: "compare_costs", args, result: compareCosts(site, args) };
   }
   if (wantsPlan) {
-    const budget = latestFirst(parseAmount);
-    if (!budget) return null; // 沒有預算就讓模型去問
-    const args = { code: parseCode(last, focusCode), budget };
-    return { name: "calc_split_plan", args, result: calcSplitPlan(site, args) };
+    const amount = latestFirst(parseAmount);
+    if (!amount) return null; // 沒有金額就讓模型去問
+    // 「最多虧 5 萬」「能接受損失 3 萬」→ 可接受虧損；其餘金額當作黃金上限。
+    const isLoss = /虧|損失|賠/.test(last) || (!parseAmount(last) && /虧|損失|賠/.test(previous));
+    const args = { code: parseCode(last, focusCode), ...(isLoss ? { lossAmount: amount } : { budget: amount }) };
+    return { name: "calc_position_plan", args, result: calcPositionPlan(site, args) };
   }
   return null;
 }

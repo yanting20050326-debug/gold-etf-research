@@ -33,20 +33,22 @@ test("sanitizePlanDraft：選項只收清單內的值，其他鍵一律丟掉", 
 });
 
 test("sanitizePlanDraft：金額轉整數、去千分位；負數、0、過大、非數字都丟掉", () => {
-  assert.deepEqual(sanitizePlanDraft({ budget: "200,000", monthly: 3000.4, extra: "20000元" }), {
+  assert.deepEqual(sanitizePlanDraft({ budget: "200,000", invested: 3000.4, lossAmount: "20000元", monthly: 3000 }), {
+    lossAmount: 20000,
     budget: 200000,
-    monthly: 3000,
-    extra: 20000,
+    invested: 3000,
   });
-  assert.deepEqual(sanitizePlanDraft({ budget: -5, monthly: 0, extra: "很多" }), {});
+  assert.deepEqual(sanitizePlanDraft({ budget: -5, invested: 0, lossAmount: "很多" }), {});
   assert.deepEqual(sanitizePlanDraft({ budget: 1e12 }), {});
 });
 
-test("sanitizePlanDraft：可接受虧損限 0～100%，取一位小數", () => {
-  assert.equal(sanitizePlanDraft({ maxLossPct: 12.345 }).maxLossPct, 12.3);
-  assert.equal(sanitizePlanDraft({ maxLossPct: "10" }).maxLossPct, 10);
-  assert.deepEqual(sanitizePlanDraft({ maxLossPct: 150 }), {});
-  assert.deepEqual(sanitizePlanDraft({ maxLossPct: 0 }), {});
+test("sanitizePlanDraft：可接受虧損百分比只在有上限時換算成金額；不合理的百分比丟掉；進場方式限白名單", () => {
+  assert.deepEqual(sanitizePlanDraft({ budget: 200000, maxLossPct: 10 }), { budget: 200000, lossAmount: 20000 });
+  assert.deepEqual(sanitizePlanDraft({ budget: 200000, maxLossPct: 10, lossAmount: 5000 }), { budget: 200000, lossAmount: 5000 });
+  assert.deepEqual(sanitizePlanDraft({ maxLossPct: 10 }), {});
+  assert.deepEqual(sanitizePlanDraft({ budget: 1000, maxLossPct: 150 }), { budget: 1000 });
+  assert.equal(sanitizePlanDraft({ entry: "m12" }).entry, "m12");
+  assert.deepEqual(sanitizePlanDraft({ entry: "dip" }), {});
 });
 
 test("sanitizePlanDraft：文字去控制字元與角括號、截長度；字串 null 視為沒填", () => {
@@ -74,18 +76,18 @@ test("extractPlanDraft：送出系統提示＋使用者原句、關閉思考、�
   const bodies = [];
   const callModel = async (body) => {
     bodies.push(body);
-    return chatReply('{"purpose":"goal","horizon":"3to5","budget":200000,"monthly":3000,"maxLossPct":10,"code":null,"purposeNote":"小孩的教育基金","extra":null}');
+    return chatReply('{"purpose":"goal","horizon":"3to5","budget":200000,"entry":"m12","maxLossPct":10,"code":null,"purposeNote":"小孩的教育基金","invested":null}');
   };
   const result = await extractPlanDraft({ text: "五年後存教育基金，總預算 20 萬", callModel });
   assert.deepEqual(result.draft, {
     purpose: "goal",
     horizon: "3to5",
+    entry: "m12",
     budget: 200000,
-    monthly: 3000,
-    maxLossPct: 10,
+    lossAmount: 20000,
     purposeNote: "小孩的教育基金",
   });
-  assert.deepEqual(result.filled.sort(), ["budget", "horizon", "maxLossPct", "monthly", "purpose", "purposeNote"]);
+  assert.deepEqual(result.filled.sort(), ["budget", "entry", "horizon", "lossAmount", "purpose", "purposeNote"]);
   const body = bodies[0];
   assert.equal(body.messages[0].role, "system");
   assert.equal(body.messages[0].content, buildPlanDraftPrompt());
