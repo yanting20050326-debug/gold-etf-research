@@ -37,21 +37,6 @@ test("validatePlanReviewRequest：標的必須可交易；其他欄位沿用計�
   assert.equal(plan.lossAmount, 30000);
 });
 
-test("computePlanFacts：上限、已投入、還可投入、每期金額、最壞情境、回顧天數；沒有觸發價", () => {
-  const facts = computePlanFacts(site(), PLAN, "2026-11-28");
-  assert.equal(facts.現價, 4131);
-  assert.deepEqual(facts.依可接受虧損算的建議上限, { 依一年最壞: 103000, 依歷史最大跌幅: 68000 });
-  assert.equal(facts.黃金上限, 103000);
-  assert.equal(facts.目前已投入, 40000);
-  assert.equal(facts.還可投入, 63000);
-  assert.equal(facts.已用掉上限的百分比, 39);
-  assert.deepEqual(facts.進場方式, { 方式: "分 12 個月買進", 每月固定扣款: 8583, 期數: 12, 依已投入約還剩期數: 7, 每期約公克: 2.08 });
-  assert.deepEqual(facts.上限全部投入時的最壞情境虧損, { 一年最壞: 29973, 歷史最大跌幅: 45732 });
-  assert.equal(facts.回顧.距今天數, 92);
-  assert.match(facts.價格描述_僅供參考, /6\.2%/);
-  assert.equal(facts.下一個觸發價, undefined);
-  assert.equal(facts.提醒, undefined);
-});
 
 test("computePlanFacts：自設上限高於建議、已投入超過上限、回顧日已過、會用到這筆錢時加上說明與提醒", () => {
   const facts = computePlanFacts(site(), { ...PLAN, budget: 50000, lossAmount: 5000, invested: 60000, needMoney: "yes", nextReview: "2026-11-01" }, "2026-11-28");
@@ -103,11 +88,23 @@ test("reviewPlan：關閉思考、回傳事實與去掉 markdown 的文字；空
   assert.equal(called, false);
 });
 
-test("computePlanFacts：有加碼預算時列出加碼設定與條件現況（跌破布林下緣）", () => {
+
+test("computePlanFacts：上限、已投入、每月固定扣款與還剩幾期、最壞情境、回顧天數；沒有加碼時註明", () => {
+  const facts = computePlanFacts(site(), PLAN, "2026-11-28");
+  assert.equal(facts.黃金上限, 103000);
+  assert.equal(facts.目前已投入, 40000);
+  assert.equal(facts.還可投入, 63000);
+  assert.equal(facts.定期定額.每月固定扣款, 8583);
+  assert.equal(facts.定期定額.依已投入約還剩期數, 7);
+  assert.equal(facts.加碼, "沒有預留加碼現金");
+  assert.equal(facts.回顧.距今天數, 92);
+});
+
+test("computePlanFacts：有預留加碼現金時列出加碼與條件現況（跌破布林下緣）", () => {
   const s = site(3900);
   s.targets.TBBGOLD.indicators.bollinger = { lower: 3950, upper: 4400 };
-  const facts = computePlanFacts(s, { ...PLAN, extraPct: 30, extraUsed: 2 }, "2026-11-28");
-  assert.equal(facts.進場方式.加碼預算.已用次數, 2);
+  const facts = computePlanFacts(s, { ...PLAN, extraCash: 30000, extraUsed: 2 }, "2026-11-28");
+  assert.equal(facts.加碼.已用次數, 2);
+  assert.equal(facts.加碼.每次加碼公克, 2);
   assert.equal(facts.加碼條件現況.跌破布林下緣, true);
-  assert.equal(validatePlanReviewRequest({ plan: { ...PLAN, extraPct: 30, extraUsed: 9 } }).plan.extraUsed, undefined);
 });

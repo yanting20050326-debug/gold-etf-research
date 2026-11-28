@@ -11,15 +11,15 @@ export const RISK_REF = {
 };
 
 export const ENTRY_OPTIONS = {
-  lump: { label: "一次買進", periods: 1, note: "歷史上平均報酬最高，但可能買完就下跌" },
-  m6: { label: "分 6 個月買進", periods: 6, note: "比較不會全部買在高點；歷史上平均報酬比一次買進低" },
-  m12: { label: "分 12 個月買進", periods: 12, note: "最分散；歷史上平均報酬比一次買進低" },
+  // 定期定額是計畫主體、每個月一定執行；不提供一次買進。
+  m6: { label: "每月定期定額，共 6 個月", periods: 6 },
+  m12: { label: "每月定期定額，共 12 個月", periods: 12 },
 };
 
-// 定期定額＋技術加碼（research/backtest_v4.py）：保留一部分預算，收盤跌破布林下緣時加碼，
-// 最多 3 次、兩次至少隔 10 個交易日（約 14 天），期限前沒用完的最後一期補投。
+// 定期定額＋技術加碼（research/backtest_v4.py）：收盤跌破布林下緣時加碼，
+// 最多 3 次、兩次至少隔 10 個交易日（約 14 天）；加碼用客戶另外預留的現金，沒用到就留著。
 // 回測：比「同次數隨機加碼」好（勝率約 61%），但整體報酬與全部定期定額差不多。
-export const EXTRA_RULE = { tranches: 3, gapDays: 14, maxPct: 50 };
+export const EXTRA_RULE = { tranches: 3, gapDays: 14 };
 
 // 加碼條件：最近收盤價低於布林通道下緣（只描述條件是否成立，不是買賣指令）。
 export function extraSignal(target) {
@@ -51,7 +51,7 @@ function positive(value) {
   return Number.isFinite(n) && n > 0 ? n : null;
 }
 
-// args: { code, budget?（黃金上限）, lossAmount?（可接受虧損，元）, invested?, entry?, extraPct?（加碼預算 %）, extraUsed? }
+// args: { code, budget?（黃金上限）, lossAmount?（可接受虧損，元）, invested?, entry?, extraCash?（預留加碼現金，元）, extraUsed? }
 export function calcPositionPlan(site, args) {
   const code = args?.code;
   const target = site?.targets?.[code];
@@ -83,70 +83,58 @@ export function calcPositionPlan(site, args) {
   if (invested > cap) result.超過上限 = round(invested - cap);
   result.上限全部投入時的最壞情境虧損 = { 一年最壞: round((cap * r.y1) / 100), 歷史最大跌幅: round((cap * r.max) / 100) };
 
-  const extraPct = Math.min(EXTRA_RULE.maxPct, positive(args?.extraPct) ?? 0);
+  const extraCash = positive(args?.extraCash) ?? 0;
   const extraUsed = Math.max(0, Math.min(EXTRA_RULE.tranches, Math.floor(Number(args?.extraUsed) || 0)));
+  const extraEach = extraCash / EXTRA_RULE.tranches;
   const entries = args?.entry && ENTRY_OPTIONS[args.entry] ? [args.entry] : Object.keys(ENTRY_OPTIONS);
+  // 定期定額＝每月固定扣款：上限 ÷ 期數；已投入只影響「還剩幾期」。
   result.進場方式 = entries.map((key) => {
     const opt = ENTRY_OPTIONS[key];
-    // 每次加碼＝上限 × 加碼 % ÷ 3（固定金額）。
-    const withExtra = extraPct > 0 && opt.periods > 1;
-    const extraEach = withExtra ? (cap * extraPct) / 100 / EXTRA_RULE.tranches : 0;
-    const extraLeft = Math.min(result.還可投入, extraEach * (EXTRA_RULE.tranches - extraUsed));
-    // 定期定額＝每期扣款金額固定：（上限 − 加碼預算）÷ 期數；已投入只影響「還剩幾期」。
-    const each = opt.periods > 1 ? round((cap * (100 - extraPct)) / 100 / opt.periods) : round(result.還可投入);
-    const remaining = opt.periods > 1 && each > 0 ? Math.min(opt.periods, Math.floor((result.還可投入 - extraLeft) / each + 1e-9)) : null;
+    const each = round(cap / opt.periods);
+    const remaining = each > 0 ? Math.min(opt.periods, Math.floor(result.還可投入 / each + 1e-9)) : null;
     return {
       方式: opt.label,
-      每期金額: each,
+      每月固定扣款: each,
       期數: opt.periods,
       ...(remaining !== null && remaining < opt.periods ? { 依已投入約還剩期數: remaining } : {}),
-      以現價約可買數量_每期: Number.isFinite(price) && price > 0 ? Math.floor(each / price) : null,
-      數量單位: unit,
-      // 台企銀黃金存摺：定期定額按金額扣款（每次至少 3,000 元）換算成含小數的公克；
-      // 一次買進是單筆下單，須為 1 公克的整數倍。
+      // 台企銀黃金存摺：定期定額按金額扣款（每次至少 3,000 元）換算成含小數的公克
       ...(code === "TBBGOLD" && price > 0
-        ? opt.periods > 1
-          ? {
-              每期約公克: round(each / price, 2),
-              ...(each < 3000 ? { 低於定期定額最低金額: `每期不到 3,000 元；以每期 3,000 元計，預算只夠約 ${Math.floor((result.還可投入 - extraLeft) / 3000)} 期` } : {}),
-            }
-          : { 一次買進公克: Math.floor(each / price), 一次買進公克約金額: round(Math.floor(each / price) * price) }
-        : {}),
-      說明: opt.note,
-      ...(withExtra
         ? {
-            加碼預算: {
-              百分比: extraPct,
-              // 單筆加碼：存摺講整數公克、ETF 講股數，都附實際金額（不再列預留金額，避免兩個數字混淆）
-              ...(price > 0
-                ? code === "TBBGOLD"
-                  ? {
-                      每次加碼公克: Math.max(1, Math.floor(extraEach / price)),
-                      每次加碼實際金額: round(Math.max(1, Math.floor(extraEach / price)) * price),
-                      ...(extraEach < price
-                        ? { 加碼預算不足1公克: `每次只分到約 ${round(extraEach)} 元，照最低 1 公克加碼會超出預留金額，建議提高加碼比例或上限` }
-                        : {}),
-                    }
-                  : { 每次加碼股數: Math.max(1, Math.floor(extraEach / price)), 每次加碼實際金額: round(Math.max(1, Math.floor(extraEach / price)) * price) }
-                : { 每次加碼約金額: round(extraEach) }),
-              還沒用的加碼預算: round(extraLeft),
-              說明: "每次加碼是單筆下單",
-              最多次數: EXTRA_RULE.tranches,
-              已用次數: extraUsed,
-              條件: "收盤價跌破布林通道下緣；兩次至少隔 10 個交易日；期限前沒用完的在最後一期補投",
-            },
+            每期約公克: round(each / price, 2),
+            ...(each < 3000 ? { 低於定期定額最低金額: `每月不到 3,000 元；以每月 3,000 元計，上限只夠約 ${Math.floor(cap / 3000)} 期` } : {}),
           }
-        : {}),
+        : price > 0
+          ? { 以現價約可買股數_每月: Math.floor(each / price) }
+          : {}),
     };
   });
-  if (extraPct > 0) {
+  if (extraCash > 0) {
+    // 加碼是額外的：用另外預留的現金，單筆下單（存摺整數公克、ETF 股數），附實際金額
+    const n = price > 0 ? Math.max(1, Math.floor(extraEach / price)) : null;
+    result.加碼 = {
+      預留加碼現金: extraCash,
+      ...(n === null
+        ? { 每次加碼約金額: round(extraEach) }
+        : code === "TBBGOLD"
+          ? { 每次加碼公克: n, 每次加碼實際金額: round(n * price) }
+          : { 每次加碼股數: n, 每次加碼實際金額: round(n * price) }),
+      ...(code === "TBBGOLD" && price > 0 && extraEach < price
+        ? { 預留加碼現金不足: `每次只分到約 ${round(extraEach)} 元，不到 1 公克；照最低 1 公克加碼會超出預留金額，建議提高預留加碼現金` }
+        : {}),
+      已用次數: extraUsed,
+      最多次數: EXTRA_RULE.tranches,
+      還沒用的加碼現金: round(extraEach * (EXTRA_RULE.tranches - extraUsed)),
+      條件: "收盤價跌破布林通道下緣；兩次至少隔 10 個交易日；沒用到的現金就留著",
+      說明: "加碼是額外的單筆下單，不影響每月定期定額",
+    };
+    result.上限加加碼現金全部投入時的最壞情境虧損 = { 一年最壞: round(((cap + extraCash) * r.y1) / 100), 歷史最大跌幅: round(((cap + extraCash) * r.max) / 100) };
     const sig = extraSignal(target);
     if (sig) result.加碼條件現況 = { ...sig, 說明: sig.跌破布林下緣 ? "加碼條件目前成立" : "加碼條件目前不成立" };
-    result.加碼回測說明 = "20 年回測：跌破布林下緣加碼比同次數隨機加碼好（勝率約 61%），但整體報酬與全部定期定額差不多；主要價值是下跌時有規則可循。";
+    result.加碼回測說明 = "20 年回測：跌破布林下緣加碼比同次數隨機挑日子加碼好（勝率約 61%）。";
   }
   result.提醒 =
-    "上限是用歷史最壞跌幅估算，未來可能跌得更深；分批是為了降低懊悔，不是為了賺更多。這是依站上紀律的試算，不是買賣建議。" +
-    (code === "TBBGOLD" ? "台企銀黃金存摺：定期定額按金額扣款（每次至少 3,000 元），換算成含小數的公克；單筆買進（一次買進、手動加碼）須為 1 公克的整數倍。以銀行公告為準。" : "") +
+    "上限是用歷史最壞跌幅估算，未來可能跌得更深；定期定額每月照常執行，是為了避免全部買在高點，不是為了賺更多。這是依站上紀律的試算，不是買賣建議。" +
+    (code === "TBBGOLD" ? "台企銀黃金存摺：定期定額按金額扣款（每次至少 3,000 元），換算成含小數的公克；手動加碼是單筆買進，須為 1 公克的整數倍。以銀行公告為準。" : "") +
     (code === "00708L" ? "00708L 是 2 倍槓桿、每日重設，最壞跌幅用 2 倍粗估，長期持有會偏離金價。" : "");
   return result;
 }

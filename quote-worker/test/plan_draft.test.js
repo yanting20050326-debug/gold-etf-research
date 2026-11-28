@@ -112,3 +112,8 @@ test("buildPlanDraftPrompt：要求只輸出 JSON、不給買賣建議、沒說�
   assert.ok(prompt.includes("沒說到的欄位一律填 null"));
   assert.ok(prompt.includes("「10 萬」→100000"));
 });
+
+test("sanitizePlanDraft：只接受定期定額期間（沒有一次買進）；預留加碼現金是金額", () => {
+  assert.deepEqual(sanitizePlanDraft({ entry: "lump", extraCash: "30,000" }), { extraCash: 30000 });
+  assert.equal(sanitizePlanDraft({ entry: "m6" }).entry, "m6");
+});

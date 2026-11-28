@@ -361,45 +361,38 @@ const SCORE_ITEM_LABELS = { rsi14: "RSI", bollinger: "布林", ma20: "MA20", mac
 // 黃金購買紀律 v3（docs/分批紀律_v2_設計稿.md）：先決定上限、再選進場方式、定期檢視。
 // 歷史最壞跌幅與 Worker 的 position.js 一致；00708L 用 2 倍粗估。
 const RISK_REF = { source: "國際金價 2006～2026 年", spot: { y1: 29.1, max: 44.4 }, lev2: { y1: 58.2, max: 88.8 } };
-const ENTRY_OPTIONS = [["lump", "一次買進", 1], ["m6", "分 6 個月買進", 6], ["m12", "分 12 個月買進", 12]];
-// 定期定額＋技術加碼（research/backtest_v4.py）：保留一部分預算，收盤跌破布林下緣時加碼，
-// 最多 3 次、兩次至少隔 10 個交易日（約 14 天），期限前沒用完的最後一期補投。
+// 定期定額是計畫主體、每個月一定執行：每月固定扣款＝上限 ÷ 期數（不提供一次買進）。
+const ENTRY_OPTIONS = [["m6", "每月定期定額，共 6 個月", 6], ["m12", "每月定期定額，共 12 個月", 12]];
+// 加碼是額外的：用客戶另外預留的現金（research/backtest_v4.py 的條件），收盤跌破布林下緣時加碼，
+// 最多 3 次、兩次至少隔 10 個交易日（約 14 天）；沒用到的現金就留著，不強迫投入。
 const EXTRA_RULE = { tranches: 3, gapDays: 14 };
-const EXTRA_OPTIONS = [["", "不保留（全部定期定額）"], ["20", "保留 20% 在下跌時加碼"], ["30", "保留 30% 在下跌時加碼"]];
 
-// 依計畫算出每期定期定額與每次加碼；一次買進不搭配加碼。
-// 定期定額＝每期扣款金額固定：（上限 − 加碼預算）÷ 期數，不會因為已經投入而變動；
-// 記錄已投入只會改變「還剩幾期」。
-// 每次加碼＝上限 × 加碼 % ÷ 3（固定金額，不會因為已經加碼過而變小）；
-// 定期定額每期＝（還可投入 − 還沒用的加碼預算）÷ 期數。
+// 每月固定扣款金額不會因為已經投入而變動；記錄已投入只會改變「還剩幾期」。
+// 每次加碼＝預留加碼現金 ÷ 3，單筆下單：存摺換成整數公克（至少 1 公克）、ETF 換成股數。
 function entryAmounts(plan, left, cap) {
   const opt = ENTRY_OPTIONS.find((item) => item[0] === plan.entry);
   if (!opt) return null;
-  const extraPct = opt[2] > 1 ? planNum(plan.extraPct) : 0;
   const used = Math.min(EXTRA_RULE.tranches, Math.max(0, parseInt(plan.extraUsed, 10) || 0));
-  const extraEach = extraPct ? ((cap || left) * extraPct) / 100 / EXTRA_RULE.tranches : 0;
-  const extraLeft = Math.min(left, extraEach * (EXTRA_RULE.tranches - used));
+  const extraCash = planNum(plan.extraCash);
+  const extraEach = extraCash / EXTRA_RULE.tranches;
   const base = cap || left;
-  const each = opt[2] > 1 ? (base * (100 - extraPct)) / 100 / opt[2] : left;
-  const remainingPeriods = opt[2] > 1 && each > 0 ? Math.min(opt[2], Math.floor((left - extraLeft) / each + 1e-9)) : null;
-  const result = { opt: opt, each: each, remainingPeriods: remainingPeriods, extraPct: extraPct, extraEach: extraEach, extraLeft: extraLeft };
+  const each = base / opt[2];
+  const remainingPeriods = each > 0 ? Math.min(opt[2], Math.floor(left / each + 1e-9)) : null;
+  const result = { opt: opt, each: each, remainingPeriods: remainingPeriods, extraCash: extraCash, extraEach: extraEach, extraLeft: extraEach * (EXTRA_RULE.tranches - used) };
   // 台企銀黃金存摺（官網，2026-11-28 查證）：定期定額按金額扣款、每次至少 3,000 元，
-  // 換算成含小數的公克數；單筆買進（一次買進、手動加碼）才必須是 1 公克的整數倍。
+  // 換算成含小數的公克數；單筆買進（手動加碼）必須是 1 公克的整數倍。
   const target = SITE_DATA.targets[plan.code];
   const price = target ? priceInfo(target).price : null;
   if (plan.code === "TBBGOLD" && price > 0) {
-    if (opt[2] > 1) {
-      result.dcaGrams = result.each / price;
-      if (result.each < TBB_DCA_MIN) result.belowMin = Math.floor((base * (100 - extraPct)) / 100 / TBB_DCA_MIN);
-    }
+    result.dcaGrams = each / price;
+    if (each < TBB_DCA_MIN) result.belowMin = Math.floor(base / TBB_DCA_MIN);
     if (extraEach) {
       result.extraGrams = Math.max(1, Math.floor(extraEach / price));
-      // 每次分到的錢買不到 1 公克：照最低 1 公克算，實際會超過預留的加碼預算
+      // 每次分到的錢買不到 1 公克：照最低 1 公克算，實際會超過預留的加碼現金
       if (extraEach < price) result.extraShort = extraEach;
       result.extraGramAmount = result.extraGrams * price;
     }
   } else if (price > 0 && extraEach) {
-    // ETF 單筆以股計：加碼也講股數和實際金額
     result.extraShares = Math.max(1, Math.floor(extraEach / price));
     result.extraGramAmount = result.extraShares * price;
   }
@@ -419,7 +412,7 @@ function extraEachText(a) {
 }
 
 const TBB_DCA_MIN = 3000;
-const TBB_DCA_NOTE = "台企銀黃金存摺：定期定額按金額扣款（每次至少 3,000 元），換算成含小數的公克數；自己下單的單筆買進（一次買進、手動加碼）每次至少 1 公克，且須為 1 公克的整數倍。以銀行公告為準。";
+const TBB_DCA_NOTE = "台企銀黃金存摺：定期定額按金額扣款（每次至少 3,000 元），換算成含小數的公克數；手動加碼是單筆買進，每次至少 1 公克，且須為 1 公克的整數倍。以銀行公告為準。";
 
 // 加碼條件現況：只描述「依你的計畫，條件成立與否」，不是買賣指令。
 function extraStatus(plan) {
@@ -633,12 +626,12 @@ function capStatus() {
 function entryText(plan, left, cap) {
   const a = entryAmounts(plan, left, cap);
   if (!a) return "進場方式還沒選。";
-  return "你選的方式：" + a.opt[1] + (a.opt[2] > 1 && left > 0 ? "，每期 " + perPeriodText(a) : "") + (a.extraPct ? "，另保留 " + a.extraPct + "% 在下跌時加碼" : "") + "。";
+  return "定期定額：每月固定扣款" + perPeriodText(a) + (a.remainingPeriods !== null && a.remainingPeriods < a.opt[2] ? "，約還剩 " + a.remainingPeriods + " 期" : "") + (a.extraCash ? "；另有預留加碼現金 " + money(a.extraCash) : "") + "。";
 }
 
 function renderExtraBox(plan, left, cap) {
   const a = entryAmounts(plan, left, cap);
-  if (!a || !a.extraPct) return null;
+  if (!a || !a.extraCash) return null;
   const st = extraStatus(plan);
   if (!st) return null;
   const box = el("div", { className: "extra-box" + (st.ready ? " on" : "") });
@@ -647,8 +640,8 @@ function renderExtraBox(plan, left, cap) {
     el("p", {
       textContent:
         SHORT_NAMES[plan.code] + " 現價 " + fmtPrice(st.price, st.target) + "，布林下緣 " + fmtPrice(st.lower, st.target) + "。已加碼 " + st.used + "／" + EXTRA_RULE.tranches + " 次" +
-        (st.used >= EXTRA_RULE.tranches ? "，加碼預算已用完。" : "，每次 " + extraEachText(a) + "。") +
-        (a.extraShort ? "⚠ 加碼預算不足 1 公克，照最低 1 公克加碼會超出預留金額，建議提高加碼比例或上限。" : "") +
+        (st.used >= EXTRA_RULE.tranches ? "，預留的加碼現金已用完。" : "，每次 " + extraEachText(a) + "。") +
+        (a.extraShort ? "⚠ 預留加碼現金不足：每次不到 1 公克，照最低 1 公克加碼會超出預留金額，建議提高預留加碼現金。" : "") +
         (st.below && !st.gapOk ? "距離上次加碼才 " + st.daysSince + " 天，依計畫要隔 10 個交易日（約 14 天）。" : "") +
         (st.ready ? "依你的計畫，這是可以加碼的時候；要不要做由你決定。" : ""),
     })
@@ -659,7 +652,6 @@ function renderExtraBox(plan, left, cap) {
       PLAN = PLAN || loadPlan();
       PLAN.extraUsed = String(st.used + 1);
       PLAN.lastExtraDate = todayIso();
-      PLAN.invested = String(planNum(PLAN.invested) + Math.round(a.extraGramAmount || a.extraEach));
       savePlan();
       if (PLAN_UI.summaryText) renderPlan(PLAN);
       else {
@@ -668,7 +660,7 @@ function renderExtraBox(plan, left, cap) {
       }
     });
     box.appendChild(btn);
-    box.appendChild(el("small", { textContent: "按下後，已投入金額會自動加上這次加碼。" }));
+    box.appendChild(el("small", { textContent: "加碼用的是另外預留的現金，不影響每月定期定額，也不計入上限的已投入。" }));
   }
   box.appendChild(el("small", { textContent: "20 年回測：這個條件比隨便挑日子加碼好，但整體報酬和全部定期定額差不多；主要價值是下跌時有規則可循。" }));
   return box;
@@ -1237,7 +1229,7 @@ function renderEvidenceCard() {
   wrap2.appendChild(t2);
   card.appendChild(wrap2);
   card.appendChild(
-    el("p", { className: "bt-summary", textContent: "技術條件確實比隨便加碼好，但留著等加碼的錢會錯過上漲，兩者剛好抵銷：最好的「跌破布林下緣」也只和全部定期定額打平，最壞情況略差。所以金羅盤把加碼當成選項：價值是下跌時有規則可循，不是賺更多。" })
+    el("p", { className: "bt-summary", textContent: "技術條件確實比隨便加碼好。回測裡加碼的錢是從預算挪出來的，等待加碼期間錯過上漲，整體才和全部定期定額打平；金羅盤的做法是每月定期定額照常 100% 執行，加碼另用預留的現金，所以不會減少定期定額。加碼的價值是下跌時有規則可循，不保證賺更多。" })
   );
   const notes = el("ul", { className: "bt-notes" });
   [
@@ -1291,7 +1283,7 @@ function renderMacroCard() {
 
 const DISCIPLINE_V3 = [
   ["先決定黃金上限", "上限＝最多能接受的虧損 ÷ 黃金的歷史最壞跌幅（一年最壞約 29.1%、歷史最大跌幅約 44.4%）。兩個數字都列出，由你自己選。", "依據：部位控管原則；國際金價 2006～2026 年歷史數據"],
-  ["自己選進場方式", "一次買進，或分 6～12 個月定期定額。一次買進的歷史平均報酬最高；定期定額是為了降低「全部買在高點」的懊悔。定期定額可以另外保留 20～30% 的加碼預算：收盤跌破布林通道下緣時加碼，最多 3 次、兩次至少隔 10 個交易日，期限前沒用完的最後一期補投。", "依據：一次投入與分批投入的比較研究（例如 Vanguard 2012）；本站 20 年回測：這個加碼條件比隨便加碼好，但整體報酬與全部定期定額差不多"],
+  ["每月定期定額，下跌時另外加碼", "上限分 6 或 12 個月，每月固定扣款、一定執行，不因漲跌暫停，避免「全部買在高點」。加碼是額外的：用你另外預留的現金，收盤跌破布林通道下緣時加碼，最多 3 次、兩次至少隔 10 個交易日，沒用到的現金就留著。", "依據：分批投入的比較研究（例如 Vanguard 2012）；本站 20 年回測：這個加碼條件比隨便挑日子加碼好"],
   ["定期檢視，不追著行情動", "照計畫的回顧頻率檢查兩件事：黃金有沒有超過上限、自己的收入、支出或可接受虧損有沒有改變。", "依據：資產配置的再平衡原則，用來控制風險，不是為了提高報酬"],
 ];
 
@@ -1556,8 +1548,8 @@ function planDefaults() {
     lossAmount: "",
     budget: "",
     invested: "",
-    entry: "",
-    extraPct: "",
+    entry: "m12",
+    extraCash: "",
     extraUsed: "0",
     lastExtraDate: "",
     conditions: { keepSchedule: true, overCap: true, lossLimit: true },
@@ -1575,6 +1567,9 @@ function loadPlan() {
   try {
     const saved = JSON.parse(localStorage.getItem(PLAN_KEY) || "null");
     if (saved && typeof saved === "object") {
+      // 一次買進已移除：舊計畫改成每月定期定額 12 個月；舊的「加碼 %」不再使用。
+      if (saved.entry !== "m6" && saved.entry !== "m12") saved.entry = "m12";
+      delete saved.extraPct;
       // 舊版計畫（v1）存的是「總預算＋可接受虧損 %」，換算成可接受虧損金額。
       if (!saved.lossAmount && planNum(saved.budget) && planNum(saved.maxLossPct)) {
         saved.lossAmount = String(Math.round((planNum(saved.budget) * planNum(saved.maxLossPct)) / 100));
@@ -1674,7 +1669,7 @@ function planText(key, placeholder) {
 const PLAN_AI = { text: "", busy: false, message: "", tone: "", filled: [] };
 const PLAN_FIELD_LABELS = {
   purpose: "為什麼買", horizon: "預計持有多久", purposeNote: "備註", code: "買哪一個",
-  lossAmount: "最多能接受虧多少錢", budget: "黃金上限", invested: "目前已投入", entry: "進場方式", extraPct: "加碼預算",
+  lossAmount: "最多能接受虧多少錢", budget: "黃金上限", invested: "目前已投入", entry: "進場方式", extraCash: "預留加碼現金",
   needMoney: "持有期間會用到這筆錢嗎", reviewEvery: "多久回顧一次", customCondition: "我自己的規則",
 };
 
@@ -1903,24 +1898,22 @@ function renderPlan(planOverride) {
   grid.appendChild(s2);
 
   // 3. 進場方式
-  const s3 = planStep(3, "進場方式", "一次買，還是分幾個月買。這是心理上的選擇，不是在判斷買點。");
-  const entry = planSelect([["", "還沒決定"]].concat(ENTRY_OPTIONS.map((e) => [e[0], e[1]])), "entry");
+  const s3 = planStep(3, "定期定額與加碼", "每月定期定額一定執行；加碼是額外的，用你另外預留的現金。");
+  const r3 = el("div", { className: "plan-row" });
+  const entry = planSelect(ENTRY_OPTIONS.map((e) => [e[0], e[1]]), "entry");
   entry.addEventListener("change", () => renderPlan(PLAN));
-  s3.appendChild(planField("怎麼買進", entry));
-  if (PLAN.entry === "m6" || PLAN.entry === "m12") {
-    const r3 = el("div", { className: "plan-row" });
-    const extraSel = planSelect(EXTRA_OPTIONS, "extraPct");
-    extraSel.addEventListener("change", () => renderPlan(PLAN));
-    r3.appendChild(planField("下跌時加碼", extraSel, "選填；條件是收盤跌破布林下緣"));
-    if (planNum(PLAN.extraPct)) {
-      r3.appendChild(planField("已加碼幾次", planSelect([["0", "0 次"], ["1", "1 次"], ["2", "2 次"], ["3", "3 次（用完）"]], "extraUsed")));
-    }
-    s3.appendChild(r3);
+  r3.appendChild(planField("定期定額期間", entry));
+  const extraInput = planNumber("extraCash", "選填，例如 30000");
+  extraInput.addEventListener("change", () => renderPlan(PLAN));
+  r3.appendChild(planField("預留加碼現金（元）", extraInput, "下跌時才用，分 3 次"));
+  if (planNum(PLAN.extraCash)) {
+    r3.appendChild(planField("已加碼幾次", planSelect([["0", "0 次"], ["1", "1 次"], ["2", "2 次"], ["3", "3 次（用完）"]], "extraUsed")));
   }
+  s3.appendChild(r3);
   PLAN_UI.entryOut = el("div", { className: "plan-out" });
   s3.appendChild(PLAN_UI.entryOut);
   const checks = el("div", { className: "plan-checks" });
-  PLAN_UI.condKeepSchedule = el("span", { textContent: "照選好的方式執行，不因為單日漲跌而暫停或臨時加碼" });
+  PLAN_UI.condKeepSchedule = el("span", { textContent: "每月定期定額照常扣款，不因為漲跌而暫停" });
   PLAN_UI.condOverCap = el("span", { textContent: "黃金超過上限時，回顧時考慮調回上限" });
   PLAN_UI.condLossLimit = el("span", {});
   checks.appendChild(planCheck("conditions", "keepSchedule", PLAN_UI.condKeepSchedule));
@@ -2068,45 +2061,47 @@ function updatePlanOutputs() {
     budgetText = (budget ? "上限 " : "還沒填上限，暫用一年最壞的建議 ") + money(cap) + "；已投入 " + money(invested) + "，";
     budgetText += invested > cap ? "已超過上限 " + money(invested - cap) + "。" : "還可投入 " + money(left) + "。";
     if (caps && budget > caps.y1) budgetText += " ⚠ 上限高於依可接受虧損算的建議，一年最壞情況下可能虧超過 " + money(loss) + "。";
+    const extraCashAll = planNum(PLAN.extraCash);
+    if (caps && extraCashAll && budget <= caps.y1 && cap + extraCashAll > caps.y1) {
+      budgetText += " ⚠ 上限加上預留加碼現金（" + money(cap + extraCashAll) + "）高於建議上限，加碼全部用完時，一年最壞情況下可能虧超過 " + money(loss) + "。";
+    }
   }
   PLAN_UI.budgetOut.textContent = budgetText;
 
-  // 3. 進場方式
+  // 3. 定期定額與加碼
   const amounts = entryAmounts(PLAN, left, cap);
   const opt = amounts ? amounts.opt : null;
-  if (!opt) {
-    PLAN_UI.entryOut.textContent = "一次買進的歷史平均報酬最高，但可能買完就下跌；分 6～12 個月買比較不會全部買在高點，平均會少賺一些。兩種都可以，看你比較怕哪一種懊悔。";
-  } else if (!cap) {
-    PLAN_UI.entryOut.textContent = opt[1] + "：先決定上限，才算得出每期金額。";
+  if (!cap || !opt) {
+    PLAN_UI.entryOut.textContent = "先決定上限，才算得出每月扣款金額。";
   } else {
-    const each = amounts.each;
     const isTbb = target.code === "TBBGOLD";
-    let head;
-    if (opt[2] === 1) {
-      head = "：一次投入 " + (isTbb ? Math.floor(left / price) + " 公克（約 " + money(Math.floor(left / price) * price) + "）" : money(left)) + "（以現價 " + fmtPrice(price, target) + unit + "計）。";
-    } else if (isTbb) {
-      head =
-        "：每月固定扣款" + perPeriodText(amounts) + "，共 " + opt[2] + " 期" + (amounts.remainingPeriods !== null && amounts.remainingPeriods < opt[2] ? "，依已投入金額約還剩 " + amounts.remainingPeriods + " 期" : "") + "（以現價 " + fmtPrice(price, target) + unit + "計，公克數會隨金價變動）。" +
-        (amounts.belowMin !== undefined ? "⚠ 每期不到定期定額最低 3,000 元；以每期 3,000 元計，預算只夠約 " + amounts.belowMin + " 期，或改選分 6 個月。" : "");
+    const remain = amounts.remainingPeriods !== null && amounts.remainingPeriods < opt[2] ? "，依已投入金額約還剩 " + amounts.remainingPeriods + " 期" : "";
+    let text =
+      "每月固定扣款" + perPeriodText(amounts) + "，共 " + opt[2] + " 期" + remain +
+      (isTbb
+        ? "（以現價 " + fmtPrice(price, target) + unit + "計，公克數會隨金價變動）。" +
+          (amounts.belowMin !== undefined ? "⚠ 每月不到定期定額最低 3,000 元；以每月 3,000 元計，上限只夠約 " + amounts.belowMin + " 期，或改成 6 個月。" : "") +
+          TBB_DCA_NOTE
+        : "（以現價 " + fmtPrice(price, target) + unit + "約可買 " + Math.floor(amounts.each / price).toLocaleString("en-US") + " 股／月，股數會隨價格變動）。");
+    if (amounts.extraCash) {
+      text +=
+        "另外預留加碼現金 " + money(amounts.extraCash) + "（還剩約 " + money(amounts.extraLeft) + "）：收盤跌破布林下緣時加碼一次 " + extraEachText(amounts) +
+        (amounts.extraShort ? "（⚠ 預留加碼現金不足：每次不到 1 公克，照最低 1 公克加碼會超出預留金額，建議提高預留加碼現金）" : "") +
+        "，最多 3 次、兩次至少隔 10 個交易日；沒用到的現金就留著。回測顯示這個條件比隨便挑日子加碼好。";
     } else {
-      head = "：每月固定扣款約 " + money(each) + "，共 " + opt[2] + " 期" + (amounts.remainingPeriods !== null && amounts.remainingPeriods < opt[2] ? "，依已投入金額約還剩 " + amounts.remainingPeriods + " 期" : "") + "（以現價 " + fmtPrice(price, target) + unit + "約可買 " + Math.floor(each / price).toLocaleString("en-US") + " 股／期，股數會隨價格變動）。";
+      text += "沒有預留加碼現金：只照每月定期定額執行。";
     }
-    PLAN_UI.entryOut.textContent =
-      opt[1] + head + (isTbb ? TBB_DCA_NOTE : "") +
-      (amounts.extraPct
-        ? "另保留 " + amounts.extraPct + "% 在下跌時加碼（還剩 " + money(amounts.extraLeft) + "）：收盤跌破布林下緣時加碼一次 " + extraEachText(amounts) +
-          (amounts.extraShort ? "（⚠ 加碼預算不足 1 公克：每次只分到約 " + money(amounts.extraShort) + "，照最低 1 公克加碼會超出預留金額，建議提高加碼比例或上限）" : "") +
-          "，最多 3 次、兩次至少隔 10 個交易日；最後一期還沒用完的一起補投。回測顯示這比隨便加碼好，但整體報酬和全部定期定額差不多。"
-        : opt[2] > 1 ? "分批是為了降低懊悔，不是為了賺更多。" : "");
+    PLAN_UI.entryOut.textContent = text;
   }
   PLAN_UI.condLossLimit.textContent = loss ? "虧損超過我能接受的 " + money(loss) + " 時，重新檢視整份計畫" : "虧損超過我能接受的金額時，重新檢視整份計畫";
 
   // 4. 下跌情境
-  const base = cap || 100000;
+  const extraAll = planNum(PLAN.extraCash);
+  const base = cap ? cap + extraAll : 100000;
   const table = PLAN_UI.dropTable;
   table.innerHTML = "";
   const head = el("tr", {});
-  ["價格下跌", "價格約", cap ? "上限全部投入可能虧損" : "每 10 萬元可能虧損"].forEach((text) => head.appendChild(el("th", { textContent: text })));
+  ["價格下跌", "價格約", cap ? (extraAll ? "上限＋加碼現金全部投入可能虧損" : "上限全部投入可能虧損") : "每 10 萬元可能虧損"].forEach((text) => head.appendChild(el("th", { textContent: text })));
   table.appendChild(head);
   planDrops(PLAN.code).forEach((d) => {
     const lossHere = (base * d[0]) / 100;
@@ -2118,7 +2113,7 @@ function updatePlanOutputs() {
     table.appendChild(row);
   });
   PLAN_UI.dropNote.textContent =
-    "以目前價格、上限全部投入估算；分批買進的平均成本會不同。最壞跌幅來自" + RISK_REF.source + "，未來可能更深。" +
+    "以目前價格、" + (extraAll ? "上限加上預留加碼現金" : "上限") + "全部投入估算；分批買進的平均成本會不同。最壞跌幅來自" + RISK_REF.source + "，未來可能更深。" +
     (PLAN.code === "00708L" ? "00708L 是 2 倍槓桿，最壞跌幅用 2 倍粗估（每日重設，實際會偏離）。" : "");
   const moneyWarnings = [];
   if (PLAN.needMoney !== "no") {
@@ -2138,7 +2133,7 @@ function updatePlanOutputs() {
       (caps ? "（建議上限：一年最壞 " + money(caps.y1) + "／歷史最大跌幅 " + money(caps.max) + "）" : "") +
       "；我的上限 " + (budget ? money(budget) : "（未填）") + "；目前已投入 " + money(invested) + "。"
   );
-  lines.push("3. 進場方式：" + (opt ? PLAN_UI.entryOut.textContent : "還沒決定。"));
+  lines.push("3. 定期定額與加碼：" + PLAN_UI.entryOut.textContent);
   if (PLAN.conditions.keepSchedule) lines.push("・" + PLAN_UI.condKeepSchedule.textContent);
   if (PLAN.conditions.overCap) lines.push("・" + PLAN_UI.condOverCap.textContent);
   if (PLAN.conditions.lossLimit) lines.push("・" + PLAN_UI.condLossLimit.textContent);

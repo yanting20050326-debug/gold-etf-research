@@ -35,7 +35,6 @@ function daysBetween(fromIso, toIso) {
   return Number.isFinite(ms) ? Math.round(ms / 86400000) : null;
 }
 
-const ENTRY_LABEL = { lump: "一次買進", m6: "分 6 個月買進", m12: "分 12 個月買進" };
 
 // 全部用站上資料與客戶計畫算出來的事實；模型只能照這些寫。
 export function computePlanFacts(site, plan, todayIso) {
@@ -62,7 +61,7 @@ export function computePlanFacts(site, plan, todayIso) {
       budget: plan.budget,
       invested: plan.invested,
       entry: plan.entry,
-      extraPct: plan.extraPct,
+      extraCash: plan.extraCash,
       extraUsed: plan.extraUsed,
     });
     if (!pos.error) {
@@ -75,19 +74,14 @@ export function computePlanFacts(site, plan, todayIso) {
       facts.已用掉上限的百分比 = pos.黃金上限 > 0 ? round((pos.目前已投入 / pos.黃金上限) * 100) : null;
       if (pos.超過上限) facts.超過上限 = pos.超過上限;
       facts.上限全部投入時的最壞情境虧損 = pos.上限全部投入時的最壞情境虧損;
-      if (plan.entry) {
-        const e = pos.進場方式[0];
-        facts.進場方式 = {
-          方式: e.方式,
-          ...(e.期數 > 1 ? { 每月固定扣款: e.每期金額 } : { 一次投入: e.每期金額 }),
-          期數: e.期數,
-          ...(e.依已投入約還剩期數 !== undefined ? { 依已投入約還剩期數: e.依已投入約還剩期數 } : {}),
-          ...(e.每期約公克 !== undefined ? { 每期約公克: e.每期約公克 } : {}),
-          ...(e.加碼預算 ? { 加碼預算: e.加碼預算 } : {}),
-        };
-        if (e.加碼預算 && pos.加碼條件現況) facts.加碼條件現況 = pos.加碼條件現況;
+      const e = pos.進場方式.find((x) => x.方式 === (plan.entry === "m6" ? "每月定期定額，共 6 個月" : "每月定期定額，共 12 個月")) ?? pos.進場方式[1];
+      facts.定期定額 = e;
+      if (pos.加碼) {
+        facts.加碼 = pos.加碼;
+        if (pos.加碼條件現況) facts.加碼條件現況 = pos.加碼條件現況;
+        facts.上限加加碼現金全部投入時的最壞情境虧損 = pos.上限加加碼現金全部投入時的最壞情境虧損;
       } else {
-        facts.進場方式 = "未選";
+        facts.加碼 = "沒有預留加碼現金";
       }
       if (pos.可接受虧損 && pos.黃金上限 && pos.建議黃金上限 && pos.黃金上限 > pos.建議黃金上限.依一年最壞) {
         facts.上限檢查 = "你設定的上限高於依可接受虧損算出的建議上限（一年最壞情境），下跌時虧損可能超過你能接受的金額";
@@ -122,7 +116,7 @@ export function buildPlanReviewPrompt(facts) {
 
 規則：
 1. 只能使用下面的事實，數字逐項照抄，不可改動、不可重算、不可補充事實裡沒有的資訊。
-2. 寫 3～5 點，每點一行、以「・」開頭，每點 50 字內；先講上限與進度（上限多少、已投入多少、還可投入多少、進場方式每期多少），有加碼預算就講加碼條件現在是否成立、已用幾次、每次多少（只說「依你的計畫，加碼條件成立／不成立」，不說「該買」），再講風險（上限全部投入時的最壞情境虧損、上限檢查），最後講回顧時間與提醒。
+2. 寫 3～5 點，每點一行、以「・」開頭，每點 50 字內；先講上限與進度（上限多少、已投入多少、每月固定扣款多少、約還剩幾期），有預留加碼現金就講加碼條件現在是否成立、已用幾次、每次多少（公克或股數加實際金額）（只說「依你的計畫，加碼條件成立／不成立」，不說「該買」），再講風險（上限全部投入時的最壞情境虧損、上限檢查），最後講回顧時間與提醒。
 3. 只描述「對照你的計畫，目前是什麼狀態」，不給買賣指令、不談買點或價格會不會漲跌，不要寫「建議買進」「可以加碼」「應該賣出」「現在是好時機」。
    最壞情境是依歷史最壞跌幅估算，要寫「歷史最壞情境下」，並提醒未來可能更差。
 4. 最後一行固定寫：「・以上依你的計畫與目前資料整理，要不要行動由你決定。」

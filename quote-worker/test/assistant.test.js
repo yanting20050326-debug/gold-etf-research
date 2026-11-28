@@ -109,29 +109,7 @@ test("buildSnapshot：每個標的帶有現價、漲跌幅、回檔描述，不�
   assert.equal(snap.標的.TBBGOLD.價格類型, "銀行牌價（本行賣出價）");
 });
 
-test("calcPositionPlan：由可接受虧損算出兩種上限，並列出三種進場方式的每期金額", () => {
-  const plan = calcPositionPlan(site(), { code: "TBBGOLD", lossAmount: 30000 });
-  assert.deepEqual(plan.建議黃金上限, { 依一年最壞: 103000, 依歷史最大跌幅: 68000 }); // 30000÷29.1%、÷44.4%，取到千元
-  assert.equal(plan.黃金上限, 103000);
-  assert.match(plan.黃金上限來源, /一年最壞/);
-  assert.deepEqual(plan.進場方式.map((e) => e.期數), [1, 6, 12]);
-  assert.equal(plan.進場方式[0].每期金額, 103000);
-  assert.equal(plan.進場方式[0].以現價約可買數量_每期, 24); // 103000 ÷ 4131
-  assert.equal(plan.觸發價, undefined);
-});
 
-test("calcPositionPlan：使用者自設上限、已投入、選定進場方式；超過上限會標出", () => {
-  const plan = calcPositionPlan(site(), { code: "TBBGOLD", budget: 120000, invested: 30000, entry: "m6" });
-  assert.equal(plan.黃金上限, 120000);
-  assert.equal(plan.還可投入, 90000);
-  assert.equal(plan.進場方式.length, 1);
-  assert.equal(plan.進場方式[0].每期金額, 20000); // 定期定額每期固定：120000 ÷ 6，已投入不影響
-  assert.equal(plan.進場方式[0].依已投入約還剩期數, 4); // 還可投入 90000 ÷ 20000
-  assert.deepEqual(plan.上限全部投入時的最壞情境虧損, { 一年最壞: 34920, 歷史最大跌幅: 53280 });
-  const over = calcPositionPlan(site(), { code: "TBBGOLD", budget: 50000, invested: 80000 });
-  assert.equal(over.還可投入, 0);
-  assert.equal(over.超過上限, 30000);
-});
 
 test("calcPositionPlan：00708L 用 2 倍粗估最壞跌幅；國際金價、不存在的標的、沒給金額都回錯誤", () => {
   const lev = calcPositionPlan(site(), { code: "00708L", lossAmount: 30000 });
@@ -202,15 +180,6 @@ test("parseDiscount：6 折、6.5 折、65 折；沒提或不合理回 null", ()
   assert.equal(parseDiscount("0 折"), null);
 });
 
-test("planToolRun：買多少的題目由程式解析金額並預先試算；提到「虧」就當作可接受虧損", () => {
-  const run = planToolRun([{ role: "user", content: "我有 10 萬元，要買台企銀黃金存摺，怎麼分批？" }], "TBBGOLD", site());
-  assert.equal(run.name, "calc_position_plan");
-  assert.deepEqual(run.args, { code: "TBBGOLD", budget: 100000 });
-  assert.equal(run.result.進場方式.length, 3);
-  const loss = planToolRun([{ role: "user", content: "我最多能接受虧 3 萬，黃金可以放多少？" }], "TBBGOLD", site());
-  assert.deepEqual(loss.args, { code: "TBBGOLD", lossAmount: 30000 });
-  assert.equal(loss.result.建議黃金上限.依一年最壞, 103000);
-});
 
 test("planToolRun：標的由題目決定，其次是目前在看的標的", () => {
   const ask = (text, focus) => planToolRun([{ role: "user", content: text }], focus, site()).args.code;
@@ -388,38 +357,54 @@ test("buildSnapshot：帶上影響金價的因素（市場數字＋附日期與�
   assert.ok(buildSystemPrompt(buildSnapshot(withDrivers), "TBBGOLD").includes("只能引用這份整理"));
 });
 
-test("calcPositionPlan：分月買進＋加碼預算 30%：每期金額扣掉加碼預算、每次加碼金額、加碼條件現況", () => {
-  const plan = calcPositionPlan(site(), { code: "TBBGOLD", budget: 120000, entry: "m12", extraPct: 30, extraUsed: 1 });
-  const e = plan.進場方式[0];
-  assert.equal(e.每期金額, 7000); // 每月固定：120000 × 70% ÷ 12，不因已加碼而變動
-  assert.equal(e.加碼預算.還沒用的加碼預算, 24000);
-  assert.equal(e.加碼預算.每次加碼公克, 2); // 120000 × 30% ÷ 3 = 12000 → 2 公克（4131 元／公克）
-  assert.equal(e.加碼預算.每次加碼實際金額, 8262);
-  assert.equal(e.加碼預算.每次加碼金額, undefined); // 不列預留金額，避免兩個數字混淆
-  assert.equal(e.加碼預算.已用次數, 1);
-  assert.equal(plan.加碼條件現況.跌破布林下緣, false); // 假資料：4131 > 下緣 39.6
-  assert.match(plan.加碼回測說明, /差不多/);
-  const lump = calcPositionPlan(site(), { code: "TBBGOLD", budget: 120000, entry: "lump", extraPct: 30 });
-  assert.equal(lump.進場方式[0].每期金額, 120000); // 一次買進不搭配加碼
-  assert.equal(lump.進場方式[0].加碼預算, undefined);
+
+
+
+test("calcPositionPlan：由可接受虧損算出兩種上限；只有每月定期定額（6、12 個月），沒有一次買進", () => {
+  const plan = calcPositionPlan(site(), { code: "TBBGOLD", lossAmount: 30000 });
+  assert.deepEqual(plan.建議黃金上限, { 依一年最壞: 103000, 依歷史最大跌幅: 68000 });
+  assert.equal(plan.黃金上限, 103000);
+  assert.deepEqual(plan.進場方式.map((e) => e.期數), [6, 12]);
+  assert.equal(plan.進場方式[1].每月固定扣款, 8583); // 103000 ÷ 12
+  assert.equal(plan.進場方式[1].每期約公克, 2.08); // 定期定額按金額，公克含小數
+  assert.equal(plan.加碼, undefined);
 });
 
-test("planToolRun：讀出進場方式與加碼比例；台企銀每期換成整數公克", () => {
-  const run = planToolRun([{ role: "user", content: "我上限 12 萬，想分 12 個月定期定額，另外留 30% 跌的時候加碼，每期多少？" }], "TBBGOLD", site());
-  assert.deepEqual(run.args, { code: "TBBGOLD", budget: 120000, entry: "m12", extraPct: 30 });
-  const e = run.result.進場方式[0];
-  assert.equal(e.每期金額, 7000);
-  assert.equal(e.每期約公克, 1.69); // 定期定額按金額：7000 ÷ 4131，含小數
-  assert.equal(e.加碼預算.每次加碼公克, 2); // 12000 ÷ 4131
-  assert.match(run.result.提醒, /1 公克的整數倍/);
-  assert.equal(planToolRun([{ role: "user", content: "10 萬一次買進" }], "TBBGOLD", site()).args.entry, "lump");
+test("calcPositionPlan：每月固定扣款不因已投入改變，只影響還剩幾期；超過上限會標出", () => {
+  const plan = calcPositionPlan(site(), { code: "TBBGOLD", budget: 120000, invested: 30000, entry: "m6" });
+  assert.equal(plan.進場方式.length, 1);
+  assert.equal(plan.進場方式[0].每月固定扣款, 20000);
+  assert.equal(plan.進場方式[0].依已投入約還剩期數, 4);
+  assert.deepEqual(plan.上限全部投入時的最壞情境虧損, { 一年最壞: 34920, 歷史最大跌幅: 53280 });
+  const over = calcPositionPlan(site(), { code: "TBBGOLD", budget: 50000, invested: 80000 });
+  assert.equal(over.還可投入, 0);
+  assert.equal(over.超過上限, 30000);
 });
 
-test("calcPositionPlan：存摺加碼預算每次不足 1 公克時，照 1 公克算並提醒", () => {
-  const plan = calcPositionPlan(site(), { code: "TBBGOLD", budget: 30000, entry: "m12", extraPct: 20 });
-  const x = plan.進場方式[0].加碼預算;
-  assert.equal(x.每次加碼公克, 1); // 30000 × 20% ÷ 3 = 2000 < 4131
-  assert.equal(x.每次加碼實際金額, 4131);
-  assert.match(x.加碼預算不足1公克, /2000 元/);
-  assert.equal(calcPositionPlan(site(), { code: "TBBGOLD", budget: 120000, entry: "m12", extraPct: 30 }).進場方式[0].加碼預算.加碼預算不足1公克, undefined);
+test("calcPositionPlan：加碼用另外預留的現金，不影響每月定期定額；存摺加碼整數公克附實際金額", () => {
+  const plan = calcPositionPlan(site(), { code: "TBBGOLD", budget: 120000, entry: "m12", extraCash: 36000, extraUsed: 1 });
+  assert.equal(plan.進場方式[0].每月固定扣款, 10000); // 上限 100% 定期定額
+  assert.equal(plan.加碼.每次加碼公克, 2); // 36000 ÷ 3 = 12000 → 2 公克（4131 元／公克）
+  assert.equal(plan.加碼.每次加碼實際金額, 8262);
+  assert.equal(plan.加碼.還沒用的加碼現金, 24000);
+  assert.equal(plan.加碼條件現況.跌破布林下緣, false);
+  assert.deepEqual(plan.上限加加碼現金全部投入時的最壞情境虧損, { 一年最壞: 45396, 歷史最大跌幅: 69264 });
+  const etf = calcPositionPlan(site(), { code: "00635U", budget: 120000, entry: "m12", extraCash: 36000 });
+  assert.equal(etf.加碼.每次加碼股數, 303); // 12000 ÷ 39.6
+});
+
+test("calcPositionPlan：預留加碼現金每次不足 1 公克時照 1 公克算並提醒", () => {
+  const plan = calcPositionPlan(site(), { code: "TBBGOLD", budget: 30000, entry: "m12", extraCash: 6000 });
+  assert.equal(plan.加碼.每次加碼公克, 1);
+  assert.equal(plan.加碼.每次加碼實際金額, 4131);
+  assert.match(plan.加碼.預留加碼現金不足, /2000 元/);
+});
+
+test("planToolRun：解析可接受虧損、上限、期間與預留加碼現金", () => {
+  const loss = planToolRun([{ role: "user", content: "我最多能接受虧 3 萬，黃金可以放多少？" }], "TBBGOLD", site());
+  assert.deepEqual(loss.args, { code: "TBBGOLD", lossAmount: 30000 });
+  const run = planToolRun([{ role: "user", content: "我上限 12 萬，每月定期定額 12 個月，另外留 3 萬跌的時候加碼，每期多少？" }], "TBBGOLD", site());
+  assert.deepEqual(run.args, { code: "TBBGOLD", budget: 120000, entry: "m12", extraCash: 30000 });
+  assert.equal(run.result.進場方式[0].每月固定扣款, 10000);
+  assert.equal(run.result.加碼.每次加碼公克, 2);
 });
