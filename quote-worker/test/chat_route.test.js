@@ -106,7 +106,7 @@ test("成功：回傳模型答案，用的是 Workers AI 模型與站上資料",
   const body = ai.calls[0].body;
   assert.equal(body.messages[0].role, "system");
   assert.ok(body.messages[0].content.includes("台企銀黃金存摺"));
-  assert.equal(body.messages[body.messages.length - 1].content, "存摺和 ETF 哪個成本低？");
+  assert.ok(body.messages[body.messages.length - 1].content.startsWith("存摺和 ETF 哪個成本低？") && body.messages[body.messages.length - 1].content.includes("程式已算好這題的結果"));
   assert.ok(body.messages[0].content.includes("【本題試算結果】")); // 成本題由程式先算好
 });
 

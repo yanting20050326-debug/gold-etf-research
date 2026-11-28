@@ -220,16 +220,31 @@ const ONBOARDING_FACTS = `【新手開戶資訊（來自臺灣企銀官網，以
 1. 購買目的：為什麼買、預計持有多久。
 2. 投入邊界：先填「最多能接受虧多少錢」，網站用黃金的歷史最壞跌幅（一年最壞約 ${RISK_REF.spot.y1}%、歷史最大跌幅約 ${RISK_REF.spot.max}%）算出建議的黃金上限，兩個都列出，客戶自己選或手動調整；再填目前已投入多少。
 3. 進場方式：一次買進，或分 6／12 個月買進。網站照實說明：20 年回測中，回檔分批、均線等擇時規則都沒有比「單純少買一點」更好；一次買進平均報酬最高，分批是為了降低懊悔。網站不算觸發價、不提供買賣時點。
-4. 下跌情境：價格跌 5%、10%、20%、30% 時可能虧多少，以及這筆錢在持有期間會不會用到。
+4. 下跌情境：上限全部投入時，價格跌 10%、20%、一年最壞、歷史最大跌幅時可能虧多少，以及這筆錢在持有期間會不會用到。
 5. 檢視時間：多久回顧一次、下次回顧日，以及收入變動、大筆支出、目的改變等情況出現時要重設計畫。
 計畫區最上面有「用一句話建立計畫」：使用者用一句話描述（例如「五年後存教育基金，最多能接受虧 3 萬，已經買了 5 萬，想分 12 個月買」），金福企會自動填好欄位並用黃框標出，使用者再確認、修改。
-填完可以複製文字或列印存成 PDF；內容只存在使用者自己的瀏覽器。使用者問怎麼規劃、怎麼開始時，可以引導他去填這份計畫。`;
+填完可以複製文字或列印存成 PDF；內容只存在使用者自己的瀏覽器。使用者問怎麼規劃、怎麼開始，且這題沒有試算結果時，可以引導他去填這份計畫。`;
+
+export function buildPositionPrompt(result, question) {
+  return `你是「金羅盤」的 AI 小幫手「金福企」。使用者問：「${question}」
+下面是程式依站上紀律（先決定黃金上限、再選進場方式、定期檢視）剛算好的結果。請用繁體中文直接回答他。
+
+規則：
+1. 只能用下面的結果，數字照抄，不可改動、不可重算、不可補充結果裡沒有的資訊。
+2. 有「建議黃金上限」就先講兩個上限（依一年最壞、依歷史最大跌幅）；沒有就講他設定的黃金上限。接著講還可投入多少，再把「進場方式」每一種的每期金額列出來。
+3. 最後一行提醒：上限依歷史最壞跌幅估算，未來可能跌得更深；分批是為了降低懊悔，不是為了賺更多。
+4. 金額寫成千分位加「元」，例如 103000 寫「103,000 元」（只是格式，數值不變）。
+5. 不給買賣指令、不談買點或價格會不會漲。條列時每行以「・」開頭，不用 markdown 符號，對使用者用「你」，250 字內。
+
+【結果】
+${JSON.stringify(result)}`;
+}
 
 export function buildSystemPrompt(snapshot, focusCode, planned = null) {
   const focusTarget = focusCode ? snapshot.標的[focusCode] : null;
   const focus = focusTarget ? `使用者目前在看的標的：${focusTarget.名稱}（${focusCode}）。\n` : "";
   const calc = planned
-    ? `\n【本題試算結果】（程式剛算好，用的參數：${JSON.stringify(planned.args)}。回答時數字逐項照抄，不可改動、不可重算，進場方式有幾種就列幾種；若結果含 error，把原因白話告訴使用者）\n${JSON.stringify(planned.result)}\n`
+    ? `\n【本題試算結果】（程式剛算好，用的參數：${JSON.stringify(planned.args)}。回答時數字逐項照抄，不可改動、不可重算，進場方式有幾種就列幾種；若結果含 error，把原因白話告訴使用者）\n${JSON.stringify(planned.result)}\n這一題必須直接用上面的試算結果回答：有「建議黃金上限」就先講兩個上限數字，再講還可投入多少與各進場方式的每期金額，最後提醒上限依歷史最壞跌幅估算、未來可能更差。不要只叫使用者去填計畫。\n`
     : "";
   return `你是「金羅盤」網站的 AI 小幫手，名字叫「金福企」，用繁體中文、白話、簡短地回答關於黃金（國際金價、台企銀黃金存摺、黃金 ETF）的問題。自我介紹時說「我是金福企」。
 
@@ -245,8 +260,8 @@ export function buildSystemPrompt(snapshot, focusCode, planned = null) {
 
 ${focus}【站上資料】
 ${JSON.stringify(snapshot)}
-${calc}
-${ONBOARDING_FACTS}`;
+${ONBOARDING_FACTS}
+${calc}`;
 }
 
 // ---- 速率限制 --------------------------------------------------------------
@@ -378,7 +393,28 @@ export function planToolRun(messages, focusCode, site) {
 export async function runConversation({ messages, site, focusCode, callModel }) {
   const snapshot = buildSnapshot(site);
   const planned = planToolRun(messages, focusCode, site);
+  // 上限試算：長系統提示下模型常不照結果講、改叫人去填計畫，所以改用專用的短提示（跟 /review 同做法）。
+  if (planned?.name === "calc_position_plan" && !planned.result?.error) {
+    const question = messages.filter((m) => m.role === "user").pop()?.content ?? "";
+    const payload = await callModel({
+      messages: [{ role: "user", content: buildPositionPrompt(planned.result, question) }],
+      temperature: 0.2,
+      max_completion_tokens: 700,
+      chat_template_kwargs: { enable_thinking: false },
+    });
+    const text = messageText(payload?.choices?.[0]?.message ?? payload) || (typeof payload?.response === "string" ? payload.response.trim() : "");
+    if (!text) throw new Error("empty_reply");
+    return text;
+  }
   const conversation = [{ role: "system", content: buildSystemPrompt(snapshot, focusCode, planned) }, ...messages];
+  // 實測模型常忽略系統提示裡的試算結果、改叫使用者去填計畫；把結果也附在最後一則使用者訊息後面，它才會照著講。
+  if (planned && !planned.result?.error) {
+    const last = conversation[conversation.length - 1];
+    conversation[conversation.length - 1] = {
+      ...last,
+      content: `${last.content}\n\n（程式已算好這題的結果，請直接依這份結果回答，數字照抄：${JSON.stringify(planned.result)}）`,
+    };
+  }
   // 關掉思考模式：推理模型會先把 token 花在 reasoning_content，content 還沒開始寫預算就用完了，
   // 而且思考的 token 也會吃掉每日免費額度。
   // 已經預先試算好就不給工具（模型只需要把結果講清楚）；否則保留工具讓它在需要時自己呼叫。

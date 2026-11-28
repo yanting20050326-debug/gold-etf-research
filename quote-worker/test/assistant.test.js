@@ -249,7 +249,7 @@ test("planToolRun：一般問題不預先試算", () => {
   assert.equal(planToolRun([{ role: "user", content: "怎麼申辦黃金存摺？" }], "TBBGOLD", site()), null);
 });
 
-test("runConversation：預先試算的結果放進提示詞，且不再給模型工具（不會被它改數字）", async () => {
+test("runConversation：上限試算改用專用短提示，結果放進提示詞、不給工具（不會被它改數字）", async () => {
   const bodies = [];
   const callModel = async (body) => {
     bodies.push(body);
@@ -265,11 +265,13 @@ test("runConversation：預先試算的結果放進提示詞，且不再給模�
   assert.equal(bodies.length, 1);
   assert.equal(bodies[0].tools, undefined);
   assert.equal(bodies[0].chat_template_kwargs.enable_thinking, false); // 推理模型要關思考，否則 token 全花在思考上
-  const [system, user] = bodies[0].messages;
-  assert.equal(system.role, "system");
-  assert.ok(system.content.includes("【本題試算結果】"));
-  assert.ok(system.content.includes('"黃金上限":100000'));
-  assert.deepEqual(user, { role: "user", content: "10 萬怎麼分批？" });
+  // 上限試算用專用短提示：只有一則訊息，內含使用者原問題與程式算好的結果
+  assert.equal(bodies[0].messages.length, 1);
+  const prompt = bodies[0].messages[0].content;
+  assert.ok(prompt.includes("「10 萬怎麼分批？」"));
+  assert.ok(prompt.includes('"還可投入":100000'));
+  assert.ok(prompt.includes("數字照抄"));
+  assert.ok(prompt.includes("不談買點"));
 });
 
 test("runConversation：一般問題給工具；模型要求呼叫時在本地執行並把結果送回", async () => {
