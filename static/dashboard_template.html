@@ -131,6 +131,14 @@
   .impact.up { background: #fdeceb; color: var(--up); }
   .impact.down { background: var(--ok-bg); color: var(--down); }
   .impact.flat { background: var(--cream-2); color: var(--text-soft); }
+  .why-card { margin-top: 14px; }
+  .why-verdict { background: var(--brand-soft); border-left: 4px solid var(--brand); border-radius: 10px; padding: 10px 14px; margin: 6px 0 12px; }
+  .why-tag { display: inline-block; font-size: 12px; font-weight: 700; color: var(--brand); margin-bottom: 2px; }
+  .why-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 20px; }
+  .why-h3 { font-size: 15px; margin: 0 0 4px; }
+  .why-grid .why-news { margin-top: 0; padding-top: 0; border-top: 0; }
+  .why-note { margin-top: 10px; padding-top: 8px; border-top: 1px dashed var(--line); }
+  @media (max-width: 860px) { .why-grid { grid-template-columns: 1fr; } }
   .news-block { margin-top: 12px; padding-top: 10px; border-top: 1px dashed var(--line); }
   .news-block h3 { font-size: 15px; margin: 0 0 6px; display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; }
   .news-block h3 small { font-size: 12px; font-weight: 400; color: var(--text-soft); }
@@ -964,12 +972,28 @@ function fmtDriverValue(item) {
   return { value: value, change: change };
 }
 
-function renderDriversCard() {
+// 整合卡：AI 結論（上）＋市場因素（左）＋國際新聞（右），同一套數字、一段註明。
+function renderWhyCard(target) {
   const drivers = SITE_DATA.market_drivers;
-  const card = el("div", { className: "panel" });
-  card.appendChild(el("h2", { textContent: "影響金價的因素" }));
-  card.appendChild(el("p", { className: "note", textContent: "黃金不只看美元：利率、避險情緒、油價與國際新聞都會影響。方向是一般經驗關聯，不是預測。" }));
+  const card = el("div", { className: "panel why-card" });
+  card.appendChild(el("h2", { textContent: "今天金價為什麼這樣動" }));
 
+  const summary = target.ai_summary;
+  const verdict = el("div", { className: "why-verdict" });
+  verdict.appendChild(el("span", { className: "why-tag", textContent: "AI 綜合推測" }));
+  if (summary) {
+    verdict.appendChild(el("p", { className: "ai-text", textContent: summary.text }));
+    const stale = summary.generated_date && summary.generated_date !== todayIso();
+    if (stale) verdict.appendChild(el("p", { className: "note", textContent: "（產生日 " + summary.generated_date + "，今日新推測尚未產生）" }));
+  } else {
+    verdict.appendChild(el("p", { className: "note", textContent: "今日推測暫時無法產生，系統會在下次更新時自動重試。" }));
+  }
+  card.appendChild(verdict);
+
+  const grid = el("div", { className: "why-grid" });
+  const col = el("div", {});
+  col.appendChild(el("h3", { className: "why-h3", textContent: "市場因素（近 5 日）" }));
+  col.appendChild(el("p", { className: "note", textContent: "黃金不只看美元：利率、避險情緒、油價都會影響。方向由固定規則判斷，是一般經驗關聯。" }));
   const list = el("div", { className: "drivers" });
   (drivers.indicators || []).forEach((item) => {
     const row = el("div", { className: "driver" });
@@ -982,11 +1006,12 @@ function renderDriversCard() {
     row.appendChild(el("span", { className: "driver-reason", textContent: item.reason + (item.stale ? "（資料暫時沿用上次）" : "") }));
     list.appendChild(row);
   });
-  card.appendChild(list);
+  col.appendChild(list);
+  grid.appendChild(col);
 
   const news = drivers.news;
-  const block = el("div", { className: "news-block" });
-  const h = el("h3", { textContent: "國際新聞綜合" });
+  const block = el("div", { className: "news-block why-news" });
+  const h = el("h3", { textContent: "國際新聞重點（近 7 日）" });
   h.appendChild(el("small", { textContent: news ? "AI 依新聞標題整理・" + news.generated_date : "AI 依新聞標題整理" }));
   block.appendChild(h);
   if (!news) {
@@ -1010,9 +1035,10 @@ function renderDriversCard() {
       });
       block.appendChild(src);
     }
-    block.appendChild(el("p", { className: "note", textContent: news.disclaimer }));
   }
-  card.appendChild(block);
+  grid.appendChild(block);
+  card.appendChild(grid);
+  card.appendChild(el("p", { className: "note why-note", textContent: "AI 依本站價格、上列市場數字與程式抓到的國際新聞標題整理推測，可能有誤，請以原始新聞為準；不預測價格、不構成投資建議。" + (summary && summary.generated_date ? "（產生日 " + summary.generated_date + "）" : "") }));
   return card;
 }
 
@@ -1331,10 +1357,14 @@ function renderTarget(code) {
   right.appendChild(renderTechnicalScore(target));
   main.appendChild(right);
   view.appendChild(main);
-  const rowB = el("div", { className: "row-b" });
-  rowB.appendChild(renderAiSummary(target));
-  rowB.appendChild(SITE_DATA.market_drivers ? renderDriversCard() : renderMacroCard());
-  view.appendChild(rowB);
+  if (SITE_DATA.market_drivers) {
+    view.appendChild(renderWhyCard(target));
+  } else {
+    const rowB = el("div", { className: "row-b" });
+    rowB.appendChild(renderAiSummary(target));
+    rowB.appendChild(renderMacroCard());
+    view.appendChild(rowB);
+  }
   if (SITE_DATA.backtest) view.appendChild(renderBacktestCard());
   view.appendChild(renderFolds(target));
   updateTabActiveState();

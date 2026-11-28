@@ -232,3 +232,12 @@ def test_restored_cache_prevents_a_second_api_call_the_same_day(tmp_path, monkey
         date(2026, 11, 17),
     )
     assert summary.text == "今天已產生"
+
+
+def test_prompt_labels_time_ranges_and_defers_to_rule_judgments():
+    from gold_research.llm_summary import _build_prompt
+
+    prompt = _build_prompt("國際金價", 3.75, 3.75, -0.82, "偏冷", "- 美元指數：104，5 日變化 +0.11%（規則判斷：中性）")
+    assert "單日漲跌幅：+3.75%" in prompt
+    assert "時間範圍" in prompt and "近 5 日" in prompt
+    assert "「中性」的因素不可寫成主要原因" in prompt
