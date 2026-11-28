@@ -102,3 +102,12 @@ test("reviewPlan：關閉思考、回傳事實與去掉 markdown 的文字；空
   assert.match(missing.text, /找不到/);
   assert.equal(called, false);
 });
+
+test("computePlanFacts：有加碼預算時列出加碼設定與條件現況（跌破布林下緣）", () => {
+  const s = site(3900);
+  s.targets.TBBGOLD.indicators.bollinger = { lower: 3950, upper: 4400 };
+  const facts = computePlanFacts(s, { ...PLAN, extraPct: 30, extraUsed: 2 }, "2026-11-28");
+  assert.equal(facts.進場方式.加碼預算.已用次數, 2);
+  assert.equal(facts.加碼條件現況.跌破布林下緣, true);
+  assert.equal(validatePlanReviewRequest({ plan: { ...PLAN, extraPct: 30, extraUsed: 9 } }).plan.extraUsed, undefined);
+});

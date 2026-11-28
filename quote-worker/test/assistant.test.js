@@ -386,3 +386,17 @@ test("buildSnapshot：帶上影響金價的因素（市場數字＋附日期與�
   assert.equal(buildSnapshot(site()).影響金價的因素, null);
   assert.ok(buildSystemPrompt(buildSnapshot(withDrivers), "TBBGOLD").includes("只能引用這份整理"));
 });
+
+test("calcPositionPlan：分月買進＋加碼預算 30%：每期金額扣掉加碼預算、每次加碼金額、加碼條件現況", () => {
+  const plan = calcPositionPlan(site(), { code: "TBBGOLD", budget: 120000, entry: "m12", extraPct: 30, extraUsed: 1 });
+  const e = plan.進場方式[0];
+  assert.equal(e.每期金額, 8000); // (120000 − 還沒用的加碼 2 × 12000) ÷ 12
+  assert.equal(e.加碼預算.還沒用的加碼預算, 24000);
+  assert.equal(e.加碼預算.每次加碼金額, 12000); // 120000 × 30% ÷ 3
+  assert.equal(e.加碼預算.已用次數, 1);
+  assert.equal(plan.加碼條件現況.跌破布林下緣, false); // 假資料：4131 > 下緣 39.6
+  assert.match(plan.加碼回測說明, /差不多/);
+  const lump = calcPositionPlan(site(), { code: "TBBGOLD", budget: 120000, entry: "lump", extraPct: 30 });
+  assert.equal(lump.進場方式[0].每期金額, 120000); // 一次買進不搭配加碼
+  assert.equal(lump.進場方式[0].加碼預算, undefined);
+});

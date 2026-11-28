@@ -15,6 +15,7 @@ export const PLAN_ENUMS = {
 };
 
 const MONEY_MAX = { lossAmount: 100_000_000, budget: 100_000_000, invested: 100_000_000 };
+const EXTRA_PCT_ALLOWED = [20, 30];
 const TEXT_MAX = { purposeNote: 60, customCondition: 60 };
 
 export function validatePlanDraftRequest(body) {
@@ -45,10 +46,11 @@ export function buildPlanDraftPrompt() {
 - entry：想怎麼進場。lump＝一次買進；m6＝分半年、6 個月；m12＝分一年、12 個月、每月定期定額；沒說→null。「每月投 3000」這類只說每月金額、沒說期數的，填 m12。
 - needMoney：持有期間「提前」動用這筆錢的可能。no＝明說是閒錢、不會動用；maybe＝說可能會提前用到；yes＝說持有期間內（例如半年內）就會用到。目標到期時才要用的錢（例如五年後的教育基金）不算提前動用；沒明說就填 null。
 - reviewEvery：多久回顧一次。month＝每月；quarter＝每季、三個月；half＝半年。
+- extraPct：保留多少 % 預算在下跌時加碼。只有說到「留一部分加碼、跌的時候多買」才填，只能是 20 或 30（沒說比例就填 30）；沒說→null。
 - customCondition：使用者說的其他自訂規則，40 字內，例如「金價創新高時不追買」；已經放進其他欄位的內容不要重複寫；沒有就 null。
 
 輸出格式（鍵名固定，值可以是 null）：
-{"purpose":null,"horizon":null,"purposeNote":null,"code":null,"lossAmount":null,"budget":null,"maxLossPct":null,"invested":null,"entry":null,"needMoney":null,"reviewEvery":null,"customCondition":null}`;
+{"purpose":null,"horizon":null,"purposeNote":null,"code":null,"lossAmount":null,"budget":null,"maxLossPct":null,"invested":null,"entry":null,"extraPct":null,"needMoney":null,"reviewEvery":null,"customCondition":null}`;
 }
 
 function toNumber(value) {
@@ -72,6 +74,8 @@ export function sanitizePlanDraft(raw) {
     const n = toNumber(raw[key]);
     if (n !== null && n > 0 && n <= max) draft[key] = Math.round(n);
   }
+  const extra = toNumber(raw.extraPct);
+  if (extra !== null && EXTRA_PCT_ALLOWED.includes(Math.round(extra))) draft.extraPct = Math.round(extra);
   // 「最多虧一成」＋上限 → 換算成可接受虧損金額（網站 v3 只存金額）。
   const loss = toNumber(raw.maxLossPct);
   if (!draft.lossAmount && draft.budget && loss !== null && loss > 0 && loss <= 100) {

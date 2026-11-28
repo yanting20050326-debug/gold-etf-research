@@ -25,6 +25,8 @@ export function validatePlanReviewRequest(body) {
   const plan = sanitizePlanDraft(raw);
   plan.code = raw.code;
   if (typeof raw.nextReview === "string" && /^\d{4}-\d{2}-\d{2}$/.test(raw.nextReview)) plan.nextReview = raw.nextReview;
+  const used = Number(raw.extraUsed);
+  if (Number.isInteger(used) && used >= 0 && used <= 3) plan.extraUsed = used;
   return { ok: true, plan };
 }
 
@@ -54,7 +56,15 @@ export function computePlanFacts(site, plan, todayIso) {
   };
 
   if (plan.lossAmount || plan.budget) {
-    const pos = calcPositionPlan(site, { code: plan.code, lossAmount: plan.lossAmount, budget: plan.budget, invested: plan.invested, entry: plan.entry });
+    const pos = calcPositionPlan(site, {
+      code: plan.code,
+      lossAmount: plan.lossAmount,
+      budget: plan.budget,
+      invested: plan.invested,
+      entry: plan.entry,
+      extraPct: plan.extraPct,
+      extraUsed: plan.extraUsed,
+    });
     if (!pos.error) {
       if (pos.可接受虧損) facts.可接受虧損 = pos.可接受虧損;
       if (pos.建議黃金上限) facts.依可接受虧損算的建議上限 = pos.建議黃金上限;
@@ -67,7 +77,8 @@ export function computePlanFacts(site, plan, todayIso) {
       facts.上限全部投入時的最壞情境虧損 = pos.上限全部投入時的最壞情境虧損;
       if (plan.entry) {
         const e = pos.進場方式[0];
-        facts.進場方式 = { 方式: e.方式, 每期金額: e.每期金額, 期數: e.期數 };
+        facts.進場方式 = { 方式: e.方式, 每期金額: e.每期金額, 期數: e.期數, ...(e.加碼預算 ? { 加碼預算: e.加碼預算 } : {}) };
+        if (e.加碼預算 && pos.加碼條件現況) facts.加碼條件現況 = pos.加碼條件現況;
       } else {
         facts.進場方式 = "未選";
       }
@@ -104,7 +115,7 @@ export function buildPlanReviewPrompt(facts) {
 
 規則：
 1. 只能使用下面的事實，數字逐項照抄，不可改動、不可重算、不可補充事實裡沒有的資訊。
-2. 寫 3～5 點，每點一行、以「・」開頭，每點 50 字內；先講上限與進度（上限多少、已投入多少、還可投入多少、進場方式每期多少），再講風險（上限全部投入時的最壞情境虧損、上限檢查），最後講回顧時間與提醒。
+2. 寫 3～5 點，每點一行、以「・」開頭，每點 50 字內；先講上限與進度（上限多少、已投入多少、還可投入多少、進場方式每期多少），有加碼預算就講加碼條件現在是否成立、已用幾次、每次多少（只說「依你的計畫，加碼條件成立／不成立」，不說「該買」），再講風險（上限全部投入時的最壞情境虧損、上限檢查），最後講回顧時間與提醒。
 3. 只描述「對照你的計畫，目前是什麼狀態」，不給買賣指令、不談買點或價格會不會漲跌，不要寫「建議買進」「可以加碼」「應該賣出」「現在是好時機」。
    最壞情境是依歷史最壞跌幅估算，要寫「歷史最壞情境下」，並提醒未來可能更差。
 4. 最後一行固定寫：「・以上依你的計畫與目前資料整理，要不要行動由你決定。」

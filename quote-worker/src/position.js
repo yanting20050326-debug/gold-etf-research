@@ -16,6 +16,19 @@ export const ENTRY_OPTIONS = {
   m12: { label: "分 12 個月買進", periods: 12, note: "最分散；歷史上平均報酬比一次買進低" },
 };
 
+// 定期定額＋技術加碼（research/backtest_v4.py）：保留一部分預算，收盤跌破布林下緣時加碼，
+// 最多 3 次、兩次至少隔 10 個交易日（約 14 天），期限前沒用完的最後一期補投。
+// 回測：比「同次數隨機加碼」好（勝率約 61%），但整體報酬與全部定期定額差不多。
+export const EXTRA_RULE = { tranches: 3, gapDays: 14, maxPct: 50 };
+
+// 加碼條件：最近收盤價低於布林通道下緣（只描述條件是否成立，不是買賣指令）。
+export function extraSignal(target) {
+  const price = target?.latest?.close;
+  const lower = target?.indicators?.bollinger?.lower;
+  if (!Number.isFinite(price) || !Number.isFinite(lower)) return null;
+  return { 收盤價: price, 布林下緣: Math.round(lower * 100) / 100, 跌破布林下緣: price < lower };
+}
+
 const TRADABLE = ["TBBGOLD", "00635U", "00708L"];
 
 const round = (value, digits = 0) => {
@@ -38,7 +51,7 @@ function positive(value) {
   return Number.isFinite(n) && n > 0 ? n : null;
 }
 
-// args: { code, budget?（黃金上限）, lossAmount?（可接受虧損，元）, invested?, entry? }
+// args: { code, budget?（黃金上限）, lossAmount?（可接受虧損，元）, invested?, entry?, extraPct?（加碼預算 %）, extraUsed? }
 export function calcPositionPlan(site, args) {
   const code = args?.code;
   const target = site?.targets?.[code];
@@ -70,10 +83,16 @@ export function calcPositionPlan(site, args) {
   if (invested > cap) result.超過上限 = round(invested - cap);
   result.上限全部投入時的最壞情境虧損 = { 一年最壞: round((cap * r.y1) / 100), 歷史最大跌幅: round((cap * r.max) / 100) };
 
+  const extraPct = Math.min(EXTRA_RULE.maxPct, positive(args?.extraPct) ?? 0);
+  const extraUsed = Math.max(0, Math.min(EXTRA_RULE.tranches, Math.floor(Number(args?.extraUsed) || 0)));
   const entries = args?.entry && ENTRY_OPTIONS[args.entry] ? [args.entry] : Object.keys(ENTRY_OPTIONS);
   result.進場方式 = entries.map((key) => {
     const opt = ENTRY_OPTIONS[key];
-    const each = round(result.還可投入 / opt.periods);
+    // 每次加碼＝上限 × 加碼 % ÷ 3（固定金額）；定期定額每期＝（還可投入 − 還沒用的加碼預算）÷ 期數。
+    const withExtra = extraPct > 0 && opt.periods > 1;
+    const extraEach = withExtra ? (cap * extraPct) / 100 / EXTRA_RULE.tranches : 0;
+    const extraLeft = Math.min(result.還可投入, extraEach * (EXTRA_RULE.tranches - extraUsed));
+    const each = round((result.還可投入 - extraLeft) / opt.periods);
     return {
       方式: opt.label,
       每期金額: each,
@@ -81,8 +100,25 @@ export function calcPositionPlan(site, args) {
       以現價約可買數量_每期: Number.isFinite(price) && price > 0 ? Math.floor(each / price) : null,
       數量單位: unit,
       說明: opt.note,
+      ...(withExtra
+        ? {
+            加碼預算: {
+              百分比: extraPct,
+              每次加碼金額: round(extraEach),
+              還沒用的加碼預算: round(extraLeft),
+              最多次數: EXTRA_RULE.tranches,
+              已用次數: extraUsed,
+              條件: "收盤價跌破布林通道下緣；兩次至少隔 10 個交易日；期限前沒用完的在最後一期補投",
+            },
+          }
+        : {}),
     };
   });
+  if (extraPct > 0) {
+    const sig = extraSignal(target);
+    if (sig) result.加碼條件現況 = { ...sig, 說明: sig.跌破布林下緣 ? "加碼條件目前成立" : "加碼條件目前不成立" };
+    result.加碼回測說明 = "20 年回測：跌破布林下緣加碼比同次數隨機加碼好（勝率約 61%），但整體報酬與全部定期定額差不多；主要價值是下跌時有規則可循。";
+  }
   result.提醒 =
     "上限是用歷史最壞跌幅估算，未來可能跌得更深；分批是為了降低懊悔，不是為了賺更多。這是依站上紀律的試算，不是買賣建議。" +
     (code === "00708L" ? "00708L 是 2 倍槓桿、每日重設，最壞跌幅用 2 倍粗估，長期持有會偏離金價。" : "");
