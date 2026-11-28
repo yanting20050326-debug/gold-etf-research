@@ -62,7 +62,6 @@ from gold_research.llm_summary import (
     generate_daily_summary,
     restore_cache_from_published,
 )
-from gold_research.notify_line import check_and_notify, write_notify_state
 
 load_dotenv()
 
@@ -126,18 +125,11 @@ SITE_DIR = PROJECT_ROOT / "site"
 DATA_CACHE_DIR = PROJECT_ROOT / "data_cache"
 STATIC_DIR = PROJECT_ROOT / "static"
 
-# GitHub Actions 排程每次都在全新、跑完就丟棄的機器上執行，本機檔案不會保留到
-# 下一次執行；LINE 通知需要記得「上次通知過的階段」才能只在真的變化時發送，
-# 所以直接讀回已公開的 notify_state.json 當作狀態來源，寫入時一併放進
-# site/ 目錄，讓它跟著這次建置結果一起發布到公開 repo，下次執行再讀回來。
 # 即時報價 Worker（quote-worker/）：收到請求才抓 TWSE／Yahoo，快取 10 秒，
 # 網頁輪詢它取得報價。網址是 *.workers.dev 的公開唯讀端點，不含任何機密。
 LIVE_QUOTES_URL = "https://gold-quote-worker.abilabnpust.workers.dev/"
 # AI 小幫手「金福企」：同一個 Worker 的 /chat（Cloudflare Workers AI，不需要金鑰）。
 ASSISTANT_URL = LIVE_QUOTES_URL + "chat"
-PUBLISHED_NOTIFY_STATE_URL = (
-    "https://yanting20050326-debug.github.io/gold-research-site/notify_state.json"
-)
 PUBLISHED_SITE_DATA_URL = (
     "https://yanting20050326-debug.github.io/gold-research-site/data/gold_site.json"
 )
@@ -580,17 +572,6 @@ def _publish_static_cover() -> None:
         shutil.copytree(static_assets, SITE_DIR / "assets", dirs_exist_ok=True)
 
 
-def _fetch_published_notify_state() -> dict[str, dict]:
-    """讀回已公開的 notify_state.json；抓不到（第一次執行、暫時性錯誤）就當空白重來。"""
-    try:
-        response = requests.get(PUBLISHED_NOTIFY_STATE_URL, timeout=10)
-        if response.status_code != 200:
-            return {}
-        return response.json()
-    except (requests.RequestException, ValueError):
-        return {}
-
-
 def _is_twse_trading_session(now: datetime) -> bool:
     """`now` 是否落在 TWSE 平日交易時段附近（含開盤前／收盤後緩衝）。"""
     local = now.astimezone(TAIPEI_TZ)
@@ -768,10 +749,6 @@ def main() -> None:
     )
     (SITE_DIR / "dashboard.html").write_text(render_html(payload), encoding="utf-8")
     _publish_static_cover()
-
-    previous_notify_state = _fetch_published_notify_state()
-    new_notify_state = check_and_notify(payload["targets"], previous_notify_state)
-    write_notify_state(SITE_DIR / "notify_state.json", new_notify_state)
 
 
 if __name__ == "__main__":
