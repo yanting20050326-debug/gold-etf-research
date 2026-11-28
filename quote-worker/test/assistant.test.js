@@ -400,3 +400,14 @@ test("calcPositionPlan：分月買進＋加碼預算 30%：每期金額扣掉加
   assert.equal(lump.進場方式[0].每期金額, 120000); // 一次買進不搭配加碼
   assert.equal(lump.進場方式[0].加碼預算, undefined);
 });
+
+test("planToolRun：讀出進場方式與加碼比例；台企銀每期換成整數公克", () => {
+  const run = planToolRun([{ role: "user", content: "我上限 12 萬，想分 12 個月定期定額，另外留 30% 跌的時候加碼，每期多少？" }], "TBBGOLD", site());
+  assert.deepEqual(run.args, { code: "TBBGOLD", budget: 120000, entry: "m12", extraPct: 30 });
+  const e = run.result.進場方式[0];
+  assert.equal(e.每期金額, 7000);
+  assert.equal(e.每期公克, 1); // 7000 ÷ 4131
+  assert.equal(e.加碼預算.每次加碼公克, 2); // 12000 ÷ 4131
+  assert.match(run.result.提醒, /1 公克的整數倍/);
+  assert.equal(planToolRun([{ role: "user", content: "10 萬一次買進" }], "TBBGOLD", site()).args.entry, "lump");
+});

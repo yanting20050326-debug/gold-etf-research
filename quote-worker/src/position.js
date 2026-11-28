@@ -99,12 +99,24 @@ export function calcPositionPlan(site, args) {
       期數: opt.periods,
       以現價約可買數量_每期: Number.isFinite(price) && price > 0 ? Math.floor(each / price) : null,
       數量單位: unit,
+      // 台企銀黃金存摺以 1 公克的整數倍買賣：每期換成整數公克（至少 1 公克）。
+      ...(code === "TBBGOLD" && price > 0
+        ? (() => {
+            const grams = Math.floor(each / price);
+            return {
+              每期公克: Math.max(1, grams),
+              每期公克約金額: round(Math.max(1, grams) * price),
+              ...(grams < 1 ? { 每期不到1公克: `以每期 1 公克計，預算只夠約 ${Math.floor((result.還可投入 - extraLeft) / price)} 期` } : {}),
+            };
+          })()
+        : {}),
       說明: opt.note,
       ...(withExtra
         ? {
             加碼預算: {
               百分比: extraPct,
               每次加碼金額: round(extraEach),
+              ...(code === "TBBGOLD" && price > 0 ? { 每次加碼公克: Math.max(1, Math.floor(extraEach / price)), 每次加碼公克約金額: round(Math.max(1, Math.floor(extraEach / price)) * price) } : {}),
               還沒用的加碼預算: round(extraLeft),
               最多次數: EXTRA_RULE.tranches,
               已用次數: extraUsed,
@@ -121,6 +133,7 @@ export function calcPositionPlan(site, args) {
   }
   result.提醒 =
     "上限是用歷史最壞跌幅估算，未來可能跌得更深；分批是為了降低懊悔，不是為了賺更多。這是依站上紀律的試算，不是買賣建議。" +
+    (code === "TBBGOLD" ? "台企銀黃金存摺以 1 公克的整數倍買賣；銀行的定期定額扣款按金額（每次至少 3,000 元），照公克買要自己下單，以銀行公告為準。" : "") +
     (code === "00708L" ? "00708L 是 2 倍槓桿、每日重設，最壞跌幅用 2 倍粗估，長期持有會偏離金價。" : "");
   return result;
 }

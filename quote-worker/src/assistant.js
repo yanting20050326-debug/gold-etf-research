@@ -233,8 +233,9 @@ export function buildPositionPrompt(result, question) {
 1. 只能用下面的結果，數字照抄，不可改動、不可重算、不可補充結果裡沒有的資訊。
 2. 有「建議黃金上限」就先講兩個上限（依一年最壞、依歷史最大跌幅）；沒有就講他設定的黃金上限。接著講還可投入多少，再把「進場方式」每一種的每期金額列出來。
 3. 最後一行提醒：上限依歷史最壞跌幅估算，未來可能跌得更深；分批是為了降低懊悔，不是為了賺更多。
-4. 金額寫成千分位加「元」，例如 103000 寫「103,000 元」（只是格式，數值不變）。
-5. 不給買賣指令、不談買點或價格會不會漲。條列時每行以「・」開頭，不用 markdown 符號，對使用者用「你」，250 字內。
+4. 結果有「每期公克」「每次加碼公克」時（台企銀黃金存摺），每期與加碼都用公克講，後面括號附「每期公克約金額」「每次加碼公克約金額」的元數；有加碼預算就說明加碼條件、每次多少、最多幾次，並照抄「提醒」裡的銀行規定。
+5. 金額寫成千分位加「元」，例如 103000 寫「103,000 元」（只是格式，數值不變）。
+6. 不給買賣指令、不談買點或價格會不會漲。條列時每行以「・」開頭，不用 markdown 符號，對使用者用「你」，250 字內。
 
 【結果】
 ${JSON.stringify(result)}`;
@@ -383,6 +384,13 @@ export function planToolRun(messages, focusCode, site) {
     // 「最多虧 5 萬」「能接受損失 3 萬」→ 可接受虧損；其餘金額當作黃金上限。
     const isLoss = /虧|損失|賠/.test(last) || (!parseAmount(last) && /虧|損失|賠/.test(previous));
     const args = { code: parseCode(last, focusCode), ...(isLoss ? { lossAmount: amount } : { budget: amount }) };
+    const both = `${previous}
+${last}`;
+    if (/一次(買|投入)/.test(last)) args.entry = "lump";
+    else if (/(6|六)\s*個?月|半年/.test(both)) args.entry = "m6";
+    else if (/(12|十二)\s*個?月|一年|定期定額|每月/.test(both)) args.entry = "m12";
+    const extra = both.match(/(20|30|二十|三十)\s*%|[留保].{0,6}(兩|三)成/);
+    if (extra && /加碼|跌/.test(both)) args.extraPct = /(30|三十|三成)/.test(extra[0]) ? 30 : 20;
     return { name: "calc_position_plan", args, result: calcPositionPlan(site, args) };
   }
   return null;

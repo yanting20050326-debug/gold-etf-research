@@ -377,8 +377,36 @@ function entryAmounts(plan, left, cap) {
   const used = Math.min(EXTRA_RULE.tranches, Math.max(0, parseInt(plan.extraUsed, 10) || 0));
   const extraEach = extraPct ? ((cap || left) * extraPct) / 100 / EXTRA_RULE.tranches : 0;
   const extraLeft = Math.min(left, extraEach * (EXTRA_RULE.tranches - used));
-  return { opt: opt, each: (left - extraLeft) / opt[2], extraPct: extraPct, extraEach: extraEach, extraLeft: extraLeft };
+  const result = { opt: opt, each: (left - extraLeft) / opt[2], extraPct: extraPct, extraEach: extraEach, extraLeft: extraLeft };
+  // 台企銀黃金存摺以公克為單位買賣（1 公克的整數倍），每期與每次加碼都換成整數公克。
+  const target = SITE_DATA.targets[plan.code];
+  const price = target ? priceInfo(target).price : null;
+  if (plan.code === "TBBGOLD" && price > 0) {
+    const grams = Math.floor(result.each / price);
+    result.grams = Math.max(1, grams);
+    result.gramAmount = result.grams * price;
+    // 每期不到 1 公克：以每期 1 公克計，預算只夠幾期
+    if (grams < 1) result.affordablePeriods = Math.floor((left - extraLeft) / price);
+    if (extraEach) {
+      result.extraGrams = Math.max(1, Math.floor(extraEach / price));
+      result.extraGramAmount = result.extraGrams * price;
+    }
+  }
+  return result;
 }
+
+// 「每期 3 公克（約 11,703 元）」或「每期約 3,675 元」
+function perPeriodText(a) {
+  if (a.grams) return a.grams + " 公克（約 " + money(a.gramAmount) + "）";
+  return "約 " + money(a.each);
+}
+
+function extraEachText(a) {
+  if (a.extraGrams) return a.extraGrams + " 公克（約 " + money(a.extraGramAmount) + "）";
+  return "約 " + money(a.extraEach);
+}
+
+const TBB_DCA_NOTE = "台企銀黃金存摺以 1 公克的整數倍買賣；銀行的定期定額扣款是按金額（每次至少 3,000 元），想照公克買要自己下單。以銀行公告為準。";
 
 // 加碼條件現況：只描述「依你的計畫，條件成立與否」，不是買賣指令。
 function extraStatus(plan) {
@@ -592,7 +620,7 @@ function capStatus() {
 function entryText(plan, left, cap) {
   const a = entryAmounts(plan, left, cap);
   if (!a) return "進場方式還沒選。";
-  return "你選的方式：" + a.opt[1] + (a.opt[2] > 1 && left > 0 ? "，每期約 " + money(a.each) : "") + (a.extraPct ? "，另保留 " + a.extraPct + "% 在下跌時加碼" : "") + "。";
+  return "你選的方式：" + a.opt[1] + (a.opt[2] > 1 && left > 0 ? "，每期 " + perPeriodText(a) : "") + (a.extraPct ? "，另保留 " + a.extraPct + "% 在下跌時加碼" : "") + "。";
 }
 
 function renderExtraBox(plan, left, cap) {
@@ -606,7 +634,7 @@ function renderExtraBox(plan, left, cap) {
     el("p", {
       textContent:
         SHORT_NAMES[plan.code] + " 現價 " + fmtPrice(st.price, st.target) + "，布林下緣 " + fmtPrice(st.lower, st.target) + "。已加碼 " + st.used + "／" + EXTRA_RULE.tranches + " 次" +
-        (st.used >= EXTRA_RULE.tranches ? "，加碼預算已用完。" : "，每次約 " + money(a.extraEach) + "。") +
+        (st.used >= EXTRA_RULE.tranches ? "，加碼預算已用完。" : "，每次 " + extraEachText(a) + "。") +
         (st.below && !st.gapOk ? "距離上次加碼才 " + st.daysSince + " 天，依計畫要隔 10 個交易日（約 14 天）。" : "") +
         (st.ready ? "依你的計畫，這是可以加碼的時候；要不要做由你決定。" : ""),
     })
@@ -617,7 +645,7 @@ function renderExtraBox(plan, left, cap) {
       PLAN = PLAN || loadPlan();
       PLAN.extraUsed = String(st.used + 1);
       PLAN.lastExtraDate = todayIso();
-      PLAN.invested = String(planNum(PLAN.invested) + Math.round(a.extraEach));
+      PLAN.invested = String(planNum(PLAN.invested) + Math.round(a.extraGramAmount || a.extraEach));
       savePlan();
       if (PLAN_UI.summaryText) renderPlan(PLAN);
       else {
@@ -2038,11 +2066,21 @@ function updatePlanOutputs() {
     PLAN_UI.entryOut.textContent = opt[1] + "：先決定上限，才算得出每期金額。";
   } else {
     const each = amounts.each;
+    const isTbb = target.code === "TBBGOLD";
+    let head;
+    if (opt[2] === 1) {
+      head = "：一次投入 " + (isTbb ? Math.floor(left / price) + " 公克（約 " + money(Math.floor(left / price) * price) + "）" : money(left)) + "（以現價 " + fmtPrice(price, target) + unit + "計）。";
+    } else if (isTbb) {
+      head =
+        "：每期 " + perPeriodText(amounts) + "，共 " + opt[2] + " 期（以現價 " + fmtPrice(price, target) + unit + "計）。" +
+        (amounts.affordablePeriods !== undefined ? "⚠ 每期不到 1 公克，以每期 1 公克計，預算只夠約 " + amounts.affordablePeriods + " 期。" : "");
+    } else {
+      head = "：每期約 " + money(each) + "，共 " + opt[2] + " 期（以現價 " + fmtPrice(price, target) + unit + "約可買 " + Math.floor(each / price).toLocaleString("en-US") + " 股／期）。";
+    }
     PLAN_UI.entryOut.textContent =
-      opt[1] + (opt[2] > 1 ? "：每期約 " + money(each) + "，共 " + opt[2] + " 期" : "：一次投入 " + money(left)) +
-      "（以現價 " + fmtPrice(price, target) + unit + (Math.floor(each / price) > 0 ? "約可買 " + Math.floor(each / price).toLocaleString("en-US") : "不到 1 ") + (target.code === "TBBGOLD" ? " 公克" : " 股") + (opt[2] > 1 ? "／期" : "") + "）。" +
+      opt[1] + head + (isTbb ? TBB_DCA_NOTE : "") +
       (amounts.extraPct
-        ? "另保留 " + amounts.extraPct + "% 在下跌時加碼（還剩 " + money(amounts.extraLeft) + "）：收盤跌破布林下緣時加碼一次約 " + money(amounts.extraEach) +
+        ? "另保留 " + amounts.extraPct + "% 在下跌時加碼（還剩 " + money(amounts.extraLeft) + "）：收盤跌破布林下緣時加碼一次 " + extraEachText(amounts) +
           "，最多 3 次、兩次至少隔 10 個交易日；最後一期還沒用完的一起補投。回測顯示這比隨便加碼好，但整體報酬和全部定期定額差不多。"
         : opt[2] > 1 ? "分批是為了降低懊悔，不是為了賺更多。" : "");
   }
