@@ -1365,7 +1365,6 @@ function renderTarget(code) {
     rowB.appendChild(renderMacroCard());
     view.appendChild(rowB);
   }
-  if (SITE_DATA.backtest) view.appendChild(renderBacktestCard());
   view.appendChild(renderFolds(target));
   updateTabActiveState();
   updateAssistantChips();
