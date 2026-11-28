@@ -37,6 +37,7 @@ test("sanitizePlanDraft：金額轉整數、去千分位；負數、0、過大�
     lossAmount: 20000,
     budget: 200000,
     invested: 3000,
+    monthly: 3000,
   });
   assert.deepEqual(sanitizePlanDraft({ budget: -5, invested: 0, lossAmount: "很多" }), {});
   assert.deepEqual(sanitizePlanDraft({ budget: 1e12 }), {});
@@ -47,8 +48,7 @@ test("sanitizePlanDraft：可接受虧損百分比只在有上限時換算成金
   assert.deepEqual(sanitizePlanDraft({ budget: 200000, maxLossPct: 10, lossAmount: 5000 }), { budget: 200000, lossAmount: 5000 });
   assert.deepEqual(sanitizePlanDraft({ maxLossPct: 10 }), {});
   assert.deepEqual(sanitizePlanDraft({ budget: 1000, maxLossPct: 150 }), { budget: 1000 });
-  assert.equal(sanitizePlanDraft({ entry: "m12" }).entry, "m12");
-  assert.deepEqual(sanitizePlanDraft({ entry: "dip" }), {});
+  assert.deepEqual(sanitizePlanDraft({ entry: "m12" }), {}); // 不再有期數欄位
 });
 
 test("sanitizePlanDraft：文字去控制字元與角括號、截長度；字串 null 視為沒填", () => {
@@ -76,18 +76,18 @@ test("extractPlanDraft：送出系統提示＋使用者原句、關閉思考、�
   const bodies = [];
   const callModel = async (body) => {
     bodies.push(body);
-    return chatReply('{"purpose":"goal","horizon":"3to5","budget":200000,"entry":"m12","maxLossPct":10,"code":null,"purposeNote":"小孩的教育基金","invested":null}');
+    return chatReply('{"purpose":"goal","horizon":"3to5","budget":200000,"monthly":5000,"maxLossPct":10,"code":null,"purposeNote":"小孩的教育基金","invested":null}');
   };
   const result = await extractPlanDraft({ text: "五年後存教育基金，總預算 20 萬", callModel });
   assert.deepEqual(result.draft, {
     purpose: "goal",
     horizon: "3to5",
-    entry: "m12",
+    monthly: 5000,
     budget: 200000,
     lossAmount: 20000,
     purposeNote: "小孩的教育基金",
   });
-  assert.deepEqual(result.filled.sort(), ["budget", "entry", "horizon", "lossAmount", "purpose", "purposeNote"]);
+  assert.deepEqual(result.filled.sort(), ["budget", "horizon", "lossAmount", "monthly", "purpose", "purposeNote"]);
   const body = bodies[0];
   assert.equal(body.messages[0].role, "system");
   assert.equal(body.messages[0].content, buildPlanDraftPrompt());
@@ -113,7 +113,6 @@ test("buildPlanDraftPrompt：要求只輸出 JSON、不給買賣建議、沒說�
   assert.ok(prompt.includes("「10 萬」→100000"));
 });
 
-test("sanitizePlanDraft：只接受定期定額期間（沒有一次買進）；預留加碼現金是金額", () => {
-  assert.deepEqual(sanitizePlanDraft({ entry: "lump", extraCash: "30,000" }), { extraCash: 30000 });
-  assert.equal(sanitizePlanDraft({ entry: "m6" }).entry, "m6");
+test("sanitizePlanDraft：每月扣款與預留加碼現金是金額；沒有一次買進或期數", () => {
+  assert.deepEqual(sanitizePlanDraft({ entry: "lump", extraCash: "30,000", monthly: "5,000" }), { extraCash: 30000, monthly: 5000 });
 });

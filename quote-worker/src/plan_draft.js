@@ -11,10 +11,9 @@ export const PLAN_ENUMS = {
   code: ["TBBGOLD", "00635U", "00708L"],
   needMoney: ["no", "maybe", "yes"],
   reviewEvery: ["month", "quarter", "half"],
-  entry: ["m6", "m12"],
 };
 
-const MONEY_MAX = { lossAmount: 100_000_000, budget: 100_000_000, invested: 100_000_000, extraCash: 100_000_000 };
+const MONEY_MAX = { lossAmount: 100_000_000, budget: 100_000_000, invested: 100_000_000, extraCash: 100_000_000, monthly: 10_000_000, months: 600 };
 const TEXT_MAX = { purposeNote: 60, customCondition: 60 };
 
 export function validatePlanDraftRequest(body) {
@@ -42,14 +41,15 @@ export function buildPlanDraftPrompt() {
 - budget：黃金上限，也就是這份計畫最多放多少錢在黃金（「總預算 20 萬」「最多買 20 萬」）。
 - maxLossPct：只有說「最多虧幾 %」或「一成」時才填（一成→10）；說的是金額就填 lossAmount，這裡填 null。
 - invested：目前已經買了多少（新台幣元）。
-- entry：定期定額期間。m6＝6 個月、半年；m12＝12 個月、一年、每月定期定額沒說期數。說「一次買進」或沒說→null（本站只做定期定額）。
+- monthly：每月定期定額扣款金額（新台幣元），例如「每月扣 5000」→5000；沒說→null。
+- months：定期定額要扣幾個月（整數），例如「扣兩年」→24、「18 個月」→18；沒說→null。
 - needMoney：持有期間「提前」動用這筆錢的可能。no＝明說是閒錢、不會動用；maybe＝說可能會提前用到；yes＝說持有期間內（例如半年內）就會用到。目標到期時才要用的錢（例如五年後的教育基金）不算提前動用；沒明說就填 null。
 - reviewEvery：多久回顧一次。month＝每月；quarter＝每季、三個月；half＝半年。
 - extraCash：另外預留、下跌時才用來加碼的現金（新台幣元），例如「另外留 3 萬跌的時候加碼」→30000；沒說→null。
 - customCondition：使用者說的其他自訂規則，40 字內，例如「金價創新高時不追買」；已經放進其他欄位的內容不要重複寫；沒有就 null。
 
 輸出格式（鍵名固定，值可以是 null）：
-{"purpose":null,"horizon":null,"purposeNote":null,"code":null,"lossAmount":null,"budget":null,"maxLossPct":null,"invested":null,"entry":null,"extraCash":null,"needMoney":null,"reviewEvery":null,"customCondition":null}`;
+{"purpose":null,"horizon":null,"purposeNote":null,"code":null,"lossAmount":null,"budget":null,"maxLossPct":null,"invested":null,"monthly":null,"months":null,"extraCash":null,"needMoney":null,"reviewEvery":null,"customCondition":null}`;
 }
 
 function toNumber(value) {

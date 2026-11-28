@@ -1,4 +1,4 @@
-// 黃金購買紀律 v3：先決定「最多放多少」，再選進場方式（docs/分批紀律_v2_設計稿.md）。
+// 黃金購買紀律：先決定「最多放多少」，每月定期定額是基本，技術面到甜蜜點時用預留現金加碼（docs/分批紀律_v2_設計稿.md）。
 // 回測顯示回檔分批、均線濾網都沒有比「單純少買一點」更好，所以這裡不算任何觸發價，
 // 只算部位上限、每期金額與最壞情境；數字全由程式算，模型只負責講。
 
@@ -10,11 +10,7 @@ export const RISK_REF = {
   lev2: { y1: 58.2, max: 88.8 },
 };
 
-export const ENTRY_OPTIONS = {
-  // 定期定額是計畫主體、每個月一定執行；不提供一次買進。
-  m6: { label: "每月定期定額，共 6 個月", periods: 6 },
-  m12: { label: "每月定期定額，共 12 個月", periods: 12 },
-};
+// 定期定額是計畫主體：客戶自訂每月扣款金額，每月一定執行；扣到上限就回顧計畫。
 
 // 定期定額＋技術加碼（research/backtest_v4.py）：收盤跌破布林下緣時加碼，
 // 最多 3 次、兩次至少隔 10 個交易日（約 14 天）；加碼用客戶另外預留的現金，沒用到就留著。
@@ -51,7 +47,7 @@ function positive(value) {
   return Number.isFinite(n) && n > 0 ? n : null;
 }
 
-// args: { code, budget?（黃金上限）, lossAmount?（可接受虧損，元）, invested?, entry?, extraCash?（預留加碼現金，元）, extraUsed? }
+// args: { code, budget?（黃金上限）, lossAmount?（可接受虧損，元）, invested?, monthly?（每月扣款）, months?（定期定額月數）, extraCash?（預留加碼現金，元）, extraUsed? }
 export function calcPositionPlan(site, args) {
   const code = args?.code;
   const target = site?.targets?.[code];
@@ -86,28 +82,25 @@ export function calcPositionPlan(site, args) {
   const extraCash = positive(args?.extraCash) ?? 0;
   const extraUsed = Math.max(0, Math.min(EXTRA_RULE.tranches, Math.floor(Number(args?.extraUsed) || 0)));
   const extraEach = extraCash / EXTRA_RULE.tranches;
-  const entries = args?.entry && ENTRY_OPTIONS[args.entry] ? [args.entry] : Object.keys(ENTRY_OPTIONS);
-  // 定期定額＝每月固定扣款：上限 ÷ 期數；已投入只影響「還剩幾期」。
-  result.進場方式 = entries.map((key) => {
-    const opt = ENTRY_OPTIONS[key];
-    const each = round(cap / opt.periods);
-    const remaining = each > 0 ? Math.min(opt.periods, Math.floor(result.還可投入 / each + 1e-9)) : null;
-    return {
-      方式: opt.label,
-      每月固定扣款: each,
-      期數: opt.periods,
-      ...(remaining !== null && remaining < opt.periods ? { 依已投入約還剩期數: remaining } : {}),
+  // 定期定額：每月扣款由客戶自訂、固定不變；算「約幾個月會到上限」。沒填就不算。
+  // 客戶可以填每月扣款或定期定額月數：只填月數時，每月扣款＝上限 ÷ 月數；兩個都填以每月扣款為準。
+  const months = Math.floor(positive(args?.months) ?? 0);
+  const monthly = positive(args?.monthly) ?? (months ? cap / months : null);
+  if (monthly) {
+    result.定期定額 = {
+      ...(months && !positive(args?.monthly) ? { 定期定額月數: months } : {}),
+      每月固定扣款: round(monthly),
+      ...(result.還可投入 <= 0 ? { 狀態: "已扣到上限，回顧時決定要不要調整上限或停扣" } : { 約幾個月會到上限: Math.ceil(result.還可投入 / monthly) }),
       // 台企銀黃金存摺：定期定額按金額扣款（每次至少 3,000 元）換算成含小數的公克
       ...(code === "TBBGOLD" && price > 0
-        ? {
-            每期約公克: round(each / price, 2),
-            ...(each < 3000 ? { 低於定期定額最低金額: `每月不到 3,000 元；以每月 3,000 元計，上限只夠約 ${Math.floor(cap / 3000)} 期` } : {}),
-          }
+        ? { 每月約公克: round(monthly / price, 2), ...(monthly < 3000 ? { 低於定期定額最低金額: "台企銀定期定額每次至少 3,000 元" } : {}) }
         : price > 0
-          ? { 以現價約可買股數_每月: Math.floor(each / price) }
+          ? { 以現價約可買股數_每月: Math.floor(monthly / price) }
           : {}),
     };
-  });
+  } else {
+    result.定期定額 = "每月扣款金額未填";
+  }
   if (extraCash > 0) {
     // 加碼是額外的：用另外預留的現金，單筆下單（存摺整數公克、ETF 股數），附實際金額
     const n = price > 0 ? Math.max(1, Math.floor(extraEach / price)) : null;

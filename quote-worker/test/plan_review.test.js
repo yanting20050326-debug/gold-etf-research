@@ -89,16 +89,6 @@ test("reviewPlan：關閉思考、回傳事實與去掉 markdown 的文字；空
 });
 
 
-test("computePlanFacts：上限、已投入、每月固定扣款與還剩幾期、最壞情境、回顧天數；沒有加碼時註明", () => {
-  const facts = computePlanFacts(site(), PLAN, "2026-11-28");
-  assert.equal(facts.黃金上限, 103000);
-  assert.equal(facts.目前已投入, 40000);
-  assert.equal(facts.還可投入, 63000);
-  assert.equal(facts.定期定額.每月固定扣款, 8583);
-  assert.equal(facts.定期定額.依已投入約還剩期數, 7);
-  assert.equal(facts.加碼, "沒有預留加碼現金");
-  assert.equal(facts.回顧.距今天數, 92);
-});
 
 test("computePlanFacts：有預留加碼現金時列出加碼與條件現況（跌破布林下緣）", () => {
   const s = site(3900);
@@ -107,4 +97,15 @@ test("computePlanFacts：有預留加碼現金時列出加碼與條件現況（�
   assert.equal(facts.加碼.已用次數, 2);
   assert.equal(facts.加碼.每次加碼公克, 2);
   assert.equal(facts.加碼條件現況.跌破布林下緣, true);
+});
+
+test("computePlanFacts：上限、已投入、每月扣款與約幾個月到上限、回顧天數；沒有加碼時註明", () => {
+  const facts = computePlanFacts(site(), { ...PLAN, monthly: 7000 }, "2026-11-28");
+  assert.equal(facts.黃金上限, 103000);
+  assert.equal(facts.還可投入, 63000);
+  assert.equal(facts.定期定額.每月固定扣款, 7000);
+  assert.equal(facts.定期定額.約幾個月會到上限, 9);
+  assert.equal(facts.加碼, "沒有預留加碼現金");
+  assert.equal(computePlanFacts(site(), PLAN, "2026-11-28").定期定額, "每月扣款金額未填");
+  assert.equal(facts.回顧.距今天數, 92);
 });
