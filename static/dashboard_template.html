@@ -958,7 +958,7 @@ function renderDriversCard() {
   const news = drivers.news;
   const block = el("div", { className: "news-block" });
   const h = el("h3", { textContent: "國際新聞綜合" });
-  h.appendChild(el("small", { textContent: news ? "AI 搜尋整理・" + news.generated_date : "AI 搜尋整理" }));
+  h.appendChild(el("small", { textContent: news ? "AI 依新聞標題整理・" + news.generated_date : "AI 依新聞標題整理" }));
   block.appendChild(h);
   if (!news) {
     block.appendChild(el("p", { className: "note", textContent: "今天的國際新聞整理還沒產生（每天更新一次）。" }));
@@ -977,7 +977,7 @@ function renderDriversCard() {
       const src = el("p", { className: "news-sources" });
       src.appendChild(document.createTextNode("新聞來源："));
       news.sources.forEach((s) => {
-        src.appendChild(el("a", { href: s.url, target: "_blank", rel: "noopener noreferrer", textContent: s.title }));
+        src.appendChild(el("a", { href: s.url, target: "_blank", rel: "noopener noreferrer", textContent: s.domain || s.title, title: (s.date ? s.date + "  " : "") + s.title }));
       });
       block.appendChild(src);
     }

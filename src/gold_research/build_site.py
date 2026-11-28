@@ -723,7 +723,7 @@ def main() -> None:
     market_drivers = {
         "indicators": indicators,
         "news": generate_news_analysis(indicators, gold_change_5d, news_cache, now.date()),
-        "data_source": "Yahoo Finance（市場數字）、Google 搜尋接地的 Gemini（新聞綜合）",
+        "data_source": "Yahoo Finance（市場數字）、GDELT 國際新聞標題＋Gemini 整理（新聞綜合）",
     }
 
     twse_realtime = (
