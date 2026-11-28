@@ -236,3 +236,13 @@ def test_fetch_gold_headlines_retries_on_429_then_gives_up():
     always_429 = lambda url, params, timeout, headers: FakeResponse({}, 429)
     with pytest.raises(requests.HTTPError):
         fetch_gold_headlines(get=always_429, sleep=lambda s: None)
+
+
+def test_fetch_gold_headlines_fixes_split_numbers_and_skips_low_credibility_sites():
+    articles = [
+        {"url": "https://n.com/1", "title": "Gold Price Rebounds 3. 9% to $3, 500", "domain": "news.com"},
+        {"url": "https://x.com/1", "title": "Gold conspiracy", "domain": "naturalnews.com"},
+        {"url": "https://x.com/2", "title": "Gold crash coming", "domain": "www.zerohedge.com"},
+    ]
+    headlines = fetch_gold_headlines(get=lambda url, params, timeout, headers: FakeResponse({"articles": articles}))
+    assert [h["title"] for h in headlines] == ["Gold Price Rebounds 3.9% to $3,500"]

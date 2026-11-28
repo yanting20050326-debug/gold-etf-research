@@ -160,6 +160,8 @@ def _tidy_title(value: object) -> str:
     text = _clean_text(value, 300)
     text = re.sub(r"\s+([,.:;?!%')\]])", r"\1", text)  # GDELT 標題常把標點前後加空格
     text = re.sub(r"([(\[])\s+", r"\1", text)
+    text = re.sub(r"(\d)\.\s+(\d)", r"\1.\2", text)  # 「3. 9%」→「3.9%」
+    text = re.sub(r"(\d),\s+(\d{3})", r"\1,\2", text)  # 「$3, 500」→「$3,500」
     return re.sub(r"\s{2,}", " ", text).strip()[:160]
 
 
@@ -167,6 +169,9 @@ def _gdelt_date(value: object) -> str:
     text = str(value or "")
     return f"{text[0:4]}-{text[4:6]}-{text[6:8]}" if re.match(r"^\d{8}", text) else ""
 
+
+# 可信度低、常散播陰謀論或不實資訊的網站，不拿來當銀行頁面上的新聞來源。
+BLOCKED_DOMAINS = ("naturalnews.com", "zerohedge.com", "infowars.com", "beforeitsnews.com")
 
 GDELT_ATTEMPTS = 3
 GDELT_RETRY_SECONDS = 6  # GDELT 規定同一來源每 5 秒最多一次；GitHub runner 的 IP 多人共用，可能撞到
@@ -200,6 +205,8 @@ def fetch_gold_headlines(
         title = _tidy_title(article.get("title"))
         domain = _clean_text(article.get("domain"), 60)
         if not isinstance(url, str) or not url.startswith(("https://", "http://")) or not title:
+            continue
+        if any(domain == d or domain.endswith("." + d) for d in BLOCKED_DOMAINS):
             continue
         if per_site.get(domain, 0) >= per_domain or any(h["title"] == title for h in headlines):
             continue
