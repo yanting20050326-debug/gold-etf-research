@@ -364,3 +364,19 @@ test("checkRateLimit：每人視窗與每日總量都會擋，且每次只寫兩
   assert.deepEqual(await checkRateLimit(full, "9.9.9.9", now), { ok: false, error: "daily_limit" });
   assert.deepEqual(await checkRateLimit(null, "x"), { ok: true }); // 沒有 KV 就不限制（本機測試）
 });
+
+test("buildSnapshot：帶上影響金價的因素（市場數字＋附日期與來源的新聞綜合），沒有就是 null", () => {
+  const withDrivers = {
+    ...site(),
+    market_drivers: {
+      indicators: [{ name: "美國 10 年期公債殖利率", value: 4.9, change_5d: -0.12, change_mode: "abs", impact: "偏多", reason: "殖利率下降" }],
+      news: { generated_date: "2026-11-28", overall: "降息預期升溫", factors: [{ name: "利率與聯準會", view: "偏多", summary: "市場預期降息" }], sources: [{ title: "reuters.com", url: "https://x" }] },
+    },
+  };
+  const drivers = buildSnapshot(withDrivers).影響金價的因素;
+  assert.equal(drivers.市場數字[0].單位, "百分點");
+  assert.equal(drivers.國際新聞綜合.整理日期, "2026-11-28");
+  assert.deepEqual(drivers.國際新聞綜合.來源, ["reuters.com"]);
+  assert.equal(buildSnapshot(site()).影響金價的因素, null);
+  assert.ok(buildSystemPrompt(buildSnapshot(withDrivers), "TBBGOLD").includes("只能引用這份整理"));
+});

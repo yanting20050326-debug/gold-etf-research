@@ -32,7 +32,7 @@ GEMINI_API_URL = (
 GEMINI_TIMEOUT_SECONDS = 60
 GEMINI_ATTEMPTS = 2
 
-AI_SUMMARY_DISCLAIMER = "AI 根據價格與總體數字推測，非真實新聞報導，僅供研究參考。"
+AI_SUMMARY_DISCLAIMER = "AI 根據價格、市場因素（美元、利率、避險、油價）與當日國際新聞整理推測，可能有誤，僅供研究參考。"
 
 
 @dataclass(frozen=True)
@@ -49,6 +49,7 @@ def generate_daily_summary(
     technical_label: str | None,
     cache_path: Path,
     today: date,
+    market_context: str | None = None,
 ) -> AiSummary | None:
     """幫 `display_name` 這個標的產生今天的漲跌推測摘要，一天只真的呼叫一次。"""
     cached = _read_cache(cache_path)
@@ -66,6 +67,7 @@ def generate_daily_summary(
         intl_gold_change_pct,
         usdtwd_change_pct,
         technical_label,
+        market_context,
     )
     text = _call_gemini(display_name, api_key, prompt)
     if text is None:
@@ -157,6 +159,7 @@ def _build_prompt(
     intl_gold_change_pct: float | None,
     usdtwd_change_pct: float | None,
     technical_label: str | None,
+    market_context: str | None = None,
 ) -> str:
     lines = [
         f"你是一個黃金市場分析助理。以下是「{display_name}」今天的數字變化：",
@@ -164,11 +167,14 @@ def _build_prompt(
         f"- 國際金價漲跌幅：{_fmt_pct(intl_gold_change_pct)}",
         f"- 美元兌台幣（USD/TWD）漲跌幅：{_fmt_pct(usdtwd_change_pct)}",
         f"- 技術面狀態：{technical_label or '資料不足'}",
+    ]
+    if market_context:
+        lines += ["", "影響金價的其他因素（程式計算的市場數字，以及附來源的國際新聞綜合）：", market_context]
+    lines += [
         "",
-        "請用繁體中文寫 2-3 句話，根據這些數字推測今天可能的漲跌原因",
-        "（例如美元走弱、避險情緒、技術面過熱等一般性關聯）。",
-        "只能根據這些數字做合理推測，不要假裝知道真實新聞或具體事件，",
-        "也不要給任何買賣建議。開頭請直接寫推測內容，不要加開場白。",
+        "請用繁體中文寫 2-3 句話，綜合上面的價格、市場因素與新聞，推測今天可能的漲跌原因。",
+        "黃金不只受美元影響，也要看利率、避險情緒、通膨與地緣政治；只引用上面提供的新聞與數字，",
+        "不要自己編造事件，也不要給任何買賣建議。開頭請直接寫推測內容，不要加開場白。",
     ]
     return "\n".join(lines)
 

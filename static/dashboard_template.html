@@ -120,7 +120,24 @@
   .verdict.hot { color: var(--brand-dark); }
   .plain { font-size: 12.5px; color: var(--text-soft); line-height: 1.5; }
 
-  .row-b { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: 14px; margin-top: 14px; }
+  .row-b { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 14px; margin-top: 14px; }
+  .drivers { display: flex; flex-direction: column; gap: 8px; margin-top: 6px; }
+  .driver { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 4px 10px; align-items: center; padding-bottom: 8px; border-bottom: 1px solid var(--brand-soft); }
+  .driver-name { font-weight: 700; font-size: 14px; }
+  .driver-val { font-size: 13.5px; text-align: right; white-space: nowrap; }
+  .driver-val small { color: var(--text-soft); }
+  .driver-reason { grid-column: 1 / -1; font-size: 12.5px; color: var(--text-soft); line-height: 1.5; }
+  .impact { font-size: 12px; font-weight: 700; padding: 2px 9px; border-radius: 999px; white-space: nowrap; }
+  .impact.up { background: #fdeceb; color: var(--up); }
+  .impact.down { background: var(--ok-bg); color: var(--down); }
+  .impact.flat { background: var(--cream-2); color: var(--text-soft); }
+  .news-block { margin-top: 12px; padding-top: 10px; border-top: 1px dashed var(--line); }
+  .news-block h3 { font-size: 15px; margin: 0 0 6px; display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; }
+  .news-block h3 small { font-size: 12px; font-weight: 400; color: var(--text-soft); }
+  .news-factor { display: flex; gap: 8px; align-items: flex-start; font-size: 13.5px; line-height: 1.55; margin-top: 6px; }
+  .news-factor b { white-space: nowrap; }
+  .news-sources { font-size: 12.5px; margin-top: 8px; color: var(--text-soft); line-height: 1.7; }
+  .news-sources a { margin-right: 10px; }
   .score-big { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
   .score-big .num { font-size: 36px; font-weight: 700; color: var(--brand); line-height: 1.1; }
   .score-big .num small { font-size: 15px; }
@@ -905,6 +922,71 @@ function todayIso() {
   return d.getFullYear() + "-" + pad(d.getMonth() + 1) + "-" + pad(d.getDate());
 }
 
+// ---- 影響金價的因素：市場數字（程式算）＋國際新聞綜合（AI 搜尋，附來源）----------------
+
+const IMPACT_CLASS = { 偏多: "up", 偏空: "down", 中性: "flat" };
+
+function fmtDriverValue(item) {
+  const value = item.unit === "%" ? item.value.toFixed(2) + "%" : item.value.toLocaleString("en-US", { maximumFractionDigits: 2 });
+  const sign = item.change_5d >= 0 ? "+" : "−";
+  const change = item.change_mode === "abs"
+    ? sign + Math.abs(item.change_5d).toFixed(2) + " 個百分點"
+    : sign + Math.abs(item.change_5d).toFixed(2) + "%";
+  return { value: value, change: change };
+}
+
+function renderDriversCard() {
+  const drivers = SITE_DATA.market_drivers;
+  const card = el("div", { className: "panel" });
+  card.appendChild(el("h2", { textContent: "影響金價的因素" }));
+  card.appendChild(el("p", { className: "note", textContent: "黃金不只看美元：利率、避險情緒、油價與國際新聞都會影響。方向是一般經驗關聯，不是預測。" }));
+
+  const list = el("div", { className: "drivers" });
+  (drivers.indicators || []).forEach((item) => {
+    const row = el("div", { className: "driver" });
+    row.appendChild(el("span", { className: "driver-name", textContent: item.name }));
+    const v = fmtDriverValue(item);
+    const val = el("span", { className: "driver-val", textContent: v.value + " " });
+    val.appendChild(el("small", { textContent: "5 日 " + v.change }));
+    row.appendChild(val);
+    row.appendChild(el("span", { className: "impact " + (IMPACT_CLASS[item.impact] || "flat"), textContent: "對金價 " + item.impact }));
+    row.appendChild(el("span", { className: "driver-reason", textContent: item.reason + (item.stale ? "（資料暫時沿用上次）" : "") }));
+    list.appendChild(row);
+  });
+  card.appendChild(list);
+
+  const news = drivers.news;
+  const block = el("div", { className: "news-block" });
+  const h = el("h3", { textContent: "國際新聞綜合" });
+  h.appendChild(el("small", { textContent: news ? "AI 搜尋整理・" + news.generated_date : "AI 搜尋整理" }));
+  block.appendChild(h);
+  if (!news) {
+    block.appendChild(el("p", { className: "note", textContent: "今天的國際新聞整理還沒產生（每天更新一次）。" }));
+  } else {
+    if (news.overall) block.appendChild(el("p", { className: "ai-text", style: "font-size:14px", textContent: news.overall }));
+    (news.factors || []).forEach((f) => {
+      const row = el("div", { className: "news-factor" });
+      row.appendChild(el("span", { className: "impact " + (IMPACT_CLASS[f.view] || "flat"), textContent: f.view }));
+      const text = el("span", {});
+      text.appendChild(el("b", { textContent: f.name + "：" }));
+      text.appendChild(document.createTextNode(f.summary));
+      row.appendChild(text);
+      block.appendChild(row);
+    });
+    if (news.sources && news.sources.length) {
+      const src = el("p", { className: "news-sources" });
+      src.appendChild(document.createTextNode("新聞來源："));
+      news.sources.forEach((s) => {
+        src.appendChild(el("a", { href: s.url, target: "_blank", rel: "noopener noreferrer", textContent: s.title }));
+      });
+      block.appendChild(src);
+    }
+    block.appendChild(el("p", { className: "note", textContent: news.disclaimer }));
+  }
+  card.appendChild(block);
+  return card;
+}
+
 function renderMacroCard() {
   const macro = SITE_DATA.macro_context;
   const card = el("div", { className: "panel" });
@@ -1045,7 +1127,7 @@ function renderTarget(code) {
   view.appendChild(main);
   const rowB = el("div", { className: "row-b" });
   rowB.appendChild(renderAiSummary(target));
-  rowB.appendChild(renderMacroCard());
+  rowB.appendChild(SITE_DATA.market_drivers ? renderDriversCard() : renderMacroCard());
   view.appendChild(rowB);
   view.appendChild(renderFolds(target));
   updateTabActiveState();

@@ -50,6 +50,12 @@ from gold_research.indicators import (
     trend_still_intact,
     volatility_squeeze,
 )
+from gold_research.market_drivers import (
+    build_indicators,
+    generate_news_analysis,
+    market_context_text,
+    restore_news_cache_from_published,
+)
 from gold_research.llm_summary import (
     AI_SUMMARY_DISCLAIMER,
     generate_daily_summary,
@@ -259,6 +265,7 @@ def _build_twse_target(
     usdtwd_change_pct: float | None,
     today: date,
     cache_dir: Path,
+    market_context: str | None = None,
 ) -> dict:
     meta = TARGET_META[code]
     closes = [bar.close for bar in bars]
@@ -281,6 +288,7 @@ def _build_twse_target(
         technical_label,
         cache_dir / f"ai_summary_{code}.json",
         today,
+        market_context,
     )
     return {
         "code": code,
@@ -330,6 +338,7 @@ def _build_tbb_target(
     usdtwd_change_pct: float | None,
     today: date,
     cache_dir: Path,
+    market_context: str | None = None,
 ) -> dict:
     """台企銀黃金存摺：指標、回檔階段一律用「賣出價」（你向銀行買進的價格）。"""
     series = apply_quote_to_series(series, quote)
@@ -350,6 +359,7 @@ def _build_tbb_target(
         technical_label,
         cache_dir / f"ai_summary_{TBB_CODE}.json",
         today,
+        market_context,
     )
     target = {
         "code": TBB_CODE,
@@ -383,6 +393,7 @@ def _build_intl_gold_target(
     usdtwd_change_pct: float | None,
     today: date,
     cache_dir: Path,
+    market_context: str | None = None,
 ) -> dict:
     closes = [p.close for p in points]
     latest_point = points[-1]
@@ -403,6 +414,7 @@ def _build_intl_gold_target(
         technical_label,
         cache_dir / f"ai_summary_{INTL_GOLD_CODE}.json",
         today,
+        market_context,
     )
     return {
         "code": INTL_GOLD_CODE,
@@ -439,8 +451,10 @@ def build_payload(
     cache_dir: Path = DATA_CACHE_DIR,
     tbb_series: list[tuple[str, float]] | None = None,
     tbb_quote: PassbookQuote | None = None,
+    market_drivers: dict | None = None,
 ) -> dict:
     twse_realtime = twse_realtime or {}
+    market_context = market_context_text(market_drivers)
     today = generated_at.date()
     intl_gold_change_pct = _pct_change(
         macro_gold.points[-2].close if len(macro_gold.points) >= 2 else None,
@@ -459,6 +473,7 @@ def build_payload(
             usdtwd_change_pct,
             today,
             cache_dir,
+            market_context,
         )
         for code, bars in twse_bars.items()
     }
@@ -470,6 +485,7 @@ def build_payload(
             usdtwd_change_pct,
             today,
             cache_dir,
+            market_context,
         )
     if tbb_series and len(tbb_series) >= MIN_TBB_POINTS:
         targets[TBB_CODE] = _build_tbb_target(
@@ -479,6 +495,7 @@ def build_payload(
             usdtwd_change_pct,
             today,
             cache_dir,
+            market_context,
         )
 
     gold_by_date = {p.date: p.close for p in macro_gold.points}
@@ -500,6 +517,7 @@ def build_payload(
             "note": "總體背景參考，非本頁技術指標，僅供市場情緒判讀。",
             "divergence": divergence,
         },
+        "market_drivers": market_drivers or {"indicators": [], "news": None},
     }
 
 
@@ -694,6 +712,20 @@ def main() -> None:
     macro_gold = fetch_series("GC=F", DATA_CACHE_DIR / "gc_f.json")
     macro_fx = fetch_series("USDTWD=X", DATA_CACHE_DIR / "usdtwd.json")
 
+    # 影響金價的因素：市場數字（程式算）＋國際新聞綜合（AI 搜尋，一天一次、附來源）。
+    news_cache = DATA_CACHE_DIR / "market_news.json"
+    restore_news_cache_from_published(published_site_data, news_cache)
+    indicators = build_indicators(fetch_series, DATA_CACHE_DIR, usdtwd=macro_fx)
+    gold_points = macro_gold.points
+    gold_change_5d = (
+        _pct_change(gold_points[-6].close, gold_points[-1].close) if len(gold_points) >= 6 else None
+    )
+    market_drivers = {
+        "indicators": indicators,
+        "news": generate_news_analysis(indicators, gold_change_5d, news_cache, now.date()),
+        "data_source": "Yahoo Finance（市場數字）、Google 搜尋接地的 Gemini（新聞綜合）",
+    }
+
     twse_realtime = (
         {code: fetch_realtime_quote(code) for code in twse_bars}
         if twse_trading_session
@@ -712,6 +744,7 @@ def main() -> None:
         intl_gold_realtime,
         tbb_series=tbb_series,
         tbb_quote=tbb_quote,
+        market_drivers=market_drivers,
     )
     payload["targets"].update(stale_targets)
     if TBB_CODE not in payload["targets"]:

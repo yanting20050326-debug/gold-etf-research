@@ -120,7 +120,30 @@ export function buildSnapshot(site) {
   for (const [code, target] of Object.entries(site?.targets ?? {})) {
     targets[code] = summarizeTarget(target);
   }
-  return { 資料產生時間: site?.generated_at ?? null, 標的: targets };
+  return { 資料產生時間: site?.generated_at ?? null, 標的: targets, 影響金價的因素: summarizeDrivers(site?.market_drivers) };
+}
+
+// 市場數字（程式算）＋國際新聞綜合（AI 搜尋，附來源與日期）。沒有就回 null。
+function summarizeDrivers(drivers) {
+  if (!drivers) return null;
+  const 市場數字 = (drivers.indicators ?? []).map((i) => ({
+    名稱: i.name,
+    數值: i.value,
+    五日變化: i.change_5d,
+    單位: i.change_mode === "abs" ? "百分點" : "%",
+    對金價: i.impact,
+    說明: i.reason,
+  }));
+  const news = drivers.news;
+  const 國際新聞綜合 = news
+    ? {
+        整理日期: news.generated_date,
+        綜合: news.overall,
+        各面向: (news.factors ?? []).map((f) => `${f.name}（${f.view}）：${f.summary}`),
+        來源: (news.sources ?? []).map((s) => s.title),
+      }
+    : null;
+  return { 市場數字, 國際新聞綜合 };
 }
 
 // ---- 工具：分批計畫 ------------------------------------------------------
@@ -274,7 +297,7 @@ export function buildSystemPrompt(snapshot, focusCode, planned = null) {
   return `你是「金羅盤」網站的 AI 小幫手，名字叫「金福企」，用繁體中文、白話、簡短地回答關於黃金（國際金價、台企銀黃金存摺、黃金 ETF）的問題。自我介紹時說「我是金福企」。
 
 規則：
-1. 只根據下面【站上資料】、工具計算結果與【新手開戶資訊】回答；沒有的資訊就說不知道，不要編造，也不要假裝知道新聞或事件。
+1. 只根據下面【站上資料】、工具計算結果與【新手開戶資訊】回答；沒有的資訊就說不知道，不要編造。【站上資料】的「影響金價的因素」裡有市場數字與「國際新聞綜合」（AI 每天搜尋整理、附來源）；被問到新聞或金價為什麼漲跌時，只能引用這份整理並說出整理日期與來源名稱，不要自己補充其他新聞或事件。
 2. 不給買賣指令，不說「你該買」「你該賣」。可以說明「依站上的分批紀律，目前落在哪一階段」「這個條件是否符合」，並提醒這是研究參考。
 3. 要算數（分批計畫、成本比較）一律呼叫工具，不要自己心算；工具回傳什麼就說什麼，數字必須逐項照抄工具結果（觸發價、金額、數量、平均成本都不可以改或重算），並講清楚假設。分批計畫要把工具回傳的每一批都列出來，不可省略。分批計畫需要預算，使用者沒說金額就先問他預算，不要自己假設。
 4. 解釋指標時先講它代表什麼，再講目前數字落在哪一區、意味著什麼；數字大小的意義要說清楚。只講資料與指標定義支持的結論，數字沒到門檻就不能說到了（例如 RSI 要低於 30 才叫超賣、高於 70 才叫超熱，37 只是偏低），也不要自己補上資料裡沒有的原因或走勢預測。
