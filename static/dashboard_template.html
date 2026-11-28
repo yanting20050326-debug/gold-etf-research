@@ -1160,85 +1160,6 @@ function renderWhyCard(target) {
   return card;
 }
 
-// ---- 證據卡：為什麼金羅盤只管「放多少」（research/backtest_v3.py 的結果，2026-11-28）------
-
-const EVIDENCE = {
-  period: "國際金價 2006-11～2026-11",
-  windows: 904,
-  rows: [
-    ["定期定額（分 12 個月）", 4.8, -10.7, "一次只買 55%", 5.5, -8.7],
-    ["定期定額＋200 日均線暫停", 3.8, -9.0, "一次只買 45%", 4.5, -7.1],
-    ["再加「跌破均線就出場」", 2.4, -11.6, "一次只買 36%", 3.6, -5.7],
-  ],
-  // research/backtest_v5.py 全期結果（定案版規則：上限全部每月定期定額，另外預留 30% 現金加碼）
-  topup: [
-    ["只做定期定額，預留現金不動", 3.70, -8.2, "—", false],
-    ["跌破布林下緣用預留現金加碼（本站做法）", 4.80, -11.5, "61%", true],
-    ["加碼次數相同、日子隨便挑", 4.43, -10.7, "—", false],
-    ["預留現金也平均定期定額", 4.81, -10.7, "—", false],
-  ],
-};
-
-function pctText(v) {
-  return (v > 0 ? "+" : "") + v.toFixed(1) + "%";
-}
-
-function renderEvidenceCard() {
-  const card = el("div", { className: "panel", style: "margin-top:14px" });
-  card.appendChild(el("h2", { textContent: "為什麼金羅盤只管「放多少」，不猜買點？" }));
-  card.appendChild(
-    el("p", { className: "note", textContent: EVIDENCE.period + "，從 " + EVIDENCE.windows + " 個不同起點各模擬持有 12 個月，每次買賣扣 0.5% 成本。每種規則都和「投入比例相同、但一次買進」比較。" })
-  );
-  const wrap = el("div", { className: "bt-table-wrap" });
-  const table = el("table", { className: "bt-table" });
-  const head = el("tr", {});
-  ["擇時規則", "平均報酬", "對照：只少買一點", "平均報酬"].forEach((t) => head.appendChild(el("th", { textContent: t })));
-  table.appendChild(head);
-  EVIDENCE.rows.forEach((r) => {
-    const row = el("tr", {});
-    row.appendChild(el("td", { textContent: r[0] }));
-    row.appendChild(el("td", { textContent: pctText(r[1]) }));
-    row.appendChild(el("td", { className: "mine-cell", textContent: r[3] }));
-    row.appendChild(el("td", { className: "mine-cell", textContent: pctText(r[4]) }));
-    table.appendChild(row);
-  });
-  wrap.appendChild(table);
-  card.appendChild(wrap);
-  card.appendChild(
-    el("p", { className: "bt-summary", textContent: "三種規則的平均報酬都輸給「只少買一點」，前後兩段期間分開驗證也一樣。能降低風險的，主要是一開始放多少錢，所以金羅盤幫你算上限，不提供買點。" })
-  );
-  card.appendChild(el("h3", { className: "why-h3", style: "margin-top:16px", textContent: "每月定期定額＋預留現金加碼，有沒有比較好？" }));
-  card.appendChild(
-    el("p", { className: "note", textContent: "照本站規則：上限全部每月定期定額，另外預留上限 30% 的現金，跌破布林下緣時分 3 次加碼。報酬以「上限＋預留現金」的總資金計算，四種做法比較。" })
-  );
-  const wrap2 = el("div", { className: "bt-table-wrap" });
-  const t2 = el("table", { className: "bt-table" });
-  const h2 = el("tr", {});
-  ["做法", "平均報酬", "贏過隨便挑日子的比例"].forEach((t) => h2.appendChild(el("th", { textContent: t })));
-  t2.appendChild(h2);
-  EVIDENCE.topup.forEach((r) => {
-    const row = el("tr", { className: r[4] ? "mine" : "" });
-    row.appendChild(el("td", { textContent: r[0] }));
-    row.appendChild(el("td", { textContent: pctText(r[1]) }));
-    row.appendChild(el("td", { textContent: r[3] }));
-    t2.appendChild(row);
-  });
-  wrap2.appendChild(t2);
-  card.appendChild(wrap2);
-  card.appendChild(
-    el("p", { className: "bt-summary", textContent: "加碼條件確實比隨便挑日子好（勝率 61%，前後兩段期間都一樣）；但平均報酬和「把預留現金也平均定期定額」一樣。3 次加碼平均會觸發 2.8 次，預留的現金多半會用完。所以加碼的價值是下跌時有規則可循，不保證比單純定期定額賺更多。" })
-  );
-  const notes = el("ul", { className: "bt-notes" });
-  [
-    "只驗證 12 個月的持有期；更長的持有期結論可能不同。",
-    "回測用國際金價加估算的價差，不是台企銀實際的牌價歷史。",
-    "黃金這 20 年從高點的最大跌幅是 −44.4%，最差的 12 個月是 −29.1%；歷史最壞不代表未來最壞。",
-    "歷史回測不代表未來，不是預測，也不構成投資建議。",
-  ].forEach((n) => notes.appendChild(el("li", { textContent: n })));
-  card.appendChild(notes);
-  return card;
-}
-
 function renderMacroCard() {
   const macro = SITE_DATA.macro_context;
   const card = el("div", { className: "panel" });
@@ -1488,7 +1409,6 @@ function renderTarget(code) {
   view.appendChild(main);
   if (SITE_DATA.market_drivers) {
     view.appendChild(renderWhyCard(target));
-    view.appendChild(renderEvidenceCard());
   } else {
     const rowB = el("div", { className: "row-b" });
     rowB.appendChild(renderAiSummary(target));
