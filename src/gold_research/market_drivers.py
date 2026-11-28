@@ -248,7 +248,8 @@ def _call_gemini_with_search(api_key: str, prompt: str) -> dict:
     )
     if not response.ok:
         # 把 Google 的錯誤說明帶進日誌（例如額度種類），才分得出「太頻繁」還是「免費版不含搜尋」。
-        raise ValueError(f"HTTP {response.status_code}: {response.text[:400]}")
+        quota = sorted(set(re.findall(r'"(?:quotaMetric|quotaId|quotaValue)":\s*"([^"]+)"', response.text)))
+        raise ValueError(f"HTTP {response.status_code} quota={quota}: {response.text[:200]}")
     return response.json()
 
 
