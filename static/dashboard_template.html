@@ -189,6 +189,16 @@
   .novice-actions button { background: #fff; color: var(--brand-dark); }
   @media (max-width: 1020px) { .novice { grid-template-columns: 1fr; } }
   @media (max-width: 620px) { .novice-lead { font-size: 17px; } .novice-facts { grid-template-columns: 1fr; } }
+  .bt-switch { display: inline-flex; border: 1px solid var(--line); border-radius: 999px; overflow: hidden; margin: 6px 0 10px; }
+  .bt-switch button { font: inherit; font-size: 13px; border: 0; background: #fff; padding: 4px 14px; cursor: pointer; }
+  .bt-switch button[aria-pressed="true"] { background: var(--brand); color: #fff; font-weight: 700; }
+  .bt-table-wrap { overflow-x: auto; }
+  .bt-table { width: 100%; border-collapse: collapse; font-size: 14px; min-width: 560px; }
+  .bt-table th, .bt-table td { padding: 8px 10px; border-bottom: 1px solid var(--brand-soft); text-align: right; white-space: nowrap; }
+  .bt-table th:first-child, .bt-table td:first-child { text-align: left; }
+  .bt-table th { font-size: 12.5px; color: var(--text-soft); font-weight: 400; }
+  .bt-table tr.mine td { background: var(--cream-2); font-weight: 700; }
+  .bt-take { font-size: 14.5px; line-height: 1.7; margin-top: 10px; }
   .plan-review-text { white-space: pre-wrap; font-size: 14.5px; line-height: 1.75; background: var(--cream-2); border-radius: 8px; padding: 10px 14px; }
   .plan .ai-filled { border-color: #e0a800 !important; box-shadow: 0 0 0 3px #fde9a6; }
   .plan-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(330px, 100%), 1fr)); gap: 14px; }
@@ -1006,6 +1016,73 @@ function renderDriversCard() {
   return card;
 }
 
+// ---- 分批紀律的歷史回測（國際金價近 5 年；數字由建站程式算好） --------------------
+
+let backtestMonths = 12;
+
+function pctText(v, signed) {
+  if (v === null || v === undefined) return "—";
+  return (signed && v > 0 ? "+" : "") + v.toFixed(1) + "%";
+}
+
+function renderBacktestCard() {
+  const bt = SITE_DATA.backtest;
+  const card = el("div", { className: "panel", style: "margin-top:14px" });
+  card.appendChild(el("h2", { textContent: "分批紀律的歷史回測" }));
+  const horizon = bt.horizons.find((h) => h.months === backtestMonths) || bt.horizons[bt.horizons.length - 1];
+  card.appendChild(el("p", { className: "note", textContent: bt.name + " " + bt.period.from + "～" + bt.period.to + "，從 " + horizon.windows + " 個不同起點各模擬持有 " + horizon.months + " 個月，同一筆預算比較三種買法。" }));
+
+  const sw = el("div", { className: "bt-switch", role: "group" });
+  sw.setAttribute("aria-label", "持有期間");
+  bt.horizons.forEach((h) => {
+    const b = el("button", { type: "button", textContent: "持有 " + h.months + " 個月" });
+    b.setAttribute("aria-pressed", h.months === horizon.months ? "true" : "false");
+    b.addEventListener("click", () => {
+      backtestMonths = h.months;
+      card.replaceWith(renderBacktestCard());
+    });
+    sw.appendChild(b);
+  });
+  card.appendChild(sw);
+
+  const wrap = el("div", { className: "bt-table-wrap" });
+  const table = el("table", { className: "bt-table" });
+  const head = el("tr", {});
+  ["買法", "平均報酬", "投入資金的報酬", "勝過一次買進", "期間最差帳面虧損", "平均投入"].forEach((t) => head.appendChild(el("th", { textContent: t })));
+  table.appendChild(head);
+  horizon.strategies.forEach((st) => {
+    const row = el("tr", { className: st.key === "discipline" ? "mine" : "" });
+    [
+      st.name,
+      pctText(st.avg_return_pct, true),
+      pctText(st.avg_return_on_invested_pct, true),
+      st.beat_lump_pct === null ? "—" : st.beat_lump_pct + "% 的起點",
+      pctText(st.avg_worst_pct, true),
+      st.avg_invested_pct + "%",
+    ].forEach((t) => row.appendChild(el("td", { textContent: t })));
+    table.appendChild(row);
+  });
+  wrap.appendChild(table);
+  card.appendChild(wrap);
+
+  // 一句結論由程式依數字組出來（不靠 AI），好的壞的都照實寫。
+  const by = {};
+  horizon.strategies.forEach((st) => (by[st.key] = st));
+  const d = by.discipline, l = by.lump, c = by.dca;
+  if (d && l) {
+    const parts = [];
+    if (d.avg_worst_pct > l.avg_worst_pct) parts.push("照紀律分批的期間最差帳面虧損平均 " + pctText(d.avg_worst_pct, true) + "，比一次買進的 " + pctText(l.avg_worst_pct, true) + " 小");
+    if (c && d.avg_return_pct > c.avg_return_pct) parts.push("報酬也比同樣分散進場的定期定額高（" + pctText(d.avg_return_pct, true) + " 對 " + pctText(c.avg_return_pct, true) + "）");
+    let take = parts.length ? parts.join("，") + "。" : "";
+    if (l.avg_return_pct > d.avg_return_pct) take += "不過這段期間金價大致上漲，一次買進的平均報酬最高（" + pctText(l.avg_return_pct, true) + "）；分批的目的是降低買在高點的風險，不是賺最多。";
+    card.appendChild(el("p", { className: "bt-take", textContent: take }));
+  }
+  const notes = el("ul", { className: "rule-list" });
+  bt.notes.forEach((n) => notes.appendChild(el("li", { textContent: n })));
+  card.appendChild(notes);
+  return card;
+}
+
 function renderMacroCard() {
   const macro = SITE_DATA.macro_context;
   const card = el("div", { className: "panel" });
@@ -1258,6 +1335,7 @@ function renderTarget(code) {
   rowB.appendChild(renderAiSummary(target));
   rowB.appendChild(SITE_DATA.market_drivers ? renderDriversCard() : renderMacroCard());
   view.appendChild(rowB);
+  if (SITE_DATA.backtest) view.appendChild(renderBacktestCard());
   view.appendChild(renderFolds(target));
   updateTabActiveState();
   updateAssistantChips();

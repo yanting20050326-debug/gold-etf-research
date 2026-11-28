@@ -50,6 +50,7 @@ from gold_research.indicators import (
     trend_still_intact,
     volatility_squeeze,
 )
+from gold_research.backtest import run_backtest
 from gold_research.market_drivers import (
     build_indicators,
     generate_news_analysis,
@@ -747,6 +748,14 @@ def main() -> None:
         market_drivers=market_drivers,
     )
     payload["targets"].update(stale_targets)
+
+    # 分批紀律的歷史回測（國際金價近 5 年）：算不出來就沿用已發布的結果，不讓建站中斷。
+    try:
+        gold_5y = fetch_series("GC=F", DATA_CACHE_DIR / "gc_f_5y.json", range_="5y")
+        payload["backtest"] = run_backtest(gold_5y.points, now.date())
+    except Exception as exc:  # noqa: BLE001 — 回測只是參考資訊，任何失敗都退回已發布結果
+        logger.warning("分批紀律回測失敗：{}，沿用已發布結果", exc)
+        payload["backtest"] = (published_site_data or {}).get("backtest")
     if TBB_CODE not in payload["targets"]:
         # 台企銀這次完全抓不到（歷史也沒有）：沿用已發布的，沒有就先不顯示這個標的。
         published_tbb = _published_target(TBB_CODE)
