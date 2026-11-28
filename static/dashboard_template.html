@@ -672,7 +672,7 @@ function renderCapSection(target) {
   const st = capStatus();
   if (!st.cap) {
     wrap.appendChild(el("p", { className: "stage-line", textContent: "還沒設定上限" }));
-    wrap.appendChild(el("p", { className: "stage-hint", textContent: "金羅盤不猜買點。先填「最多能接受虧多少錢」，用黃金的歷史最壞跌幅，算出你最多該放多少。" }));
+    wrap.appendChild(el("p", { className: "stage-hint", textContent: "先填「最多能接受虧多少錢」，用黃金的歷史最壞跌幅，算出你最多該放多少，再每月定期定額。" }));
     wrap.appendChild(el("a", { className: "cap-cta", href: "#plan", textContent: "建立計畫，算出我的上限 →" }));
   } else {
     const ratio = Math.round((st.invested / st.cap) * 100);
@@ -711,7 +711,7 @@ function renderCapSection(target) {
     wrap.appendChild(facts);
   }
   wrap.appendChild(
-    el("p", { className: "note", style: "margin-top:8px", textContent: "上限依歷史最壞跌幅估算，未來可能跌得更深；價格高低只是描述，本站不判斷買點。計畫只存在你的瀏覽器。" })
+    el("p", { className: "note", style: "margin-top:8px", textContent: "上限依歷史最壞跌幅估算，未來可能跌得更深。加碼條件只說明是否成立，要不要加碼由你決定。計畫只存在你的瀏覽器。" })
   );
   return wrap;
 }
@@ -1201,8 +1201,9 @@ function renderMacroCard() {
 
 const DISCIPLINE_V3 = [
   ["先決定黃金上限", "上限＝最多能接受的虧損 ÷ 黃金的歷史最壞跌幅（一年最壞約 29.1%、歷史最大跌幅約 44.4%）。兩個數字都列出，由你自己選。", "依據：部位控管原則；國際金價 2006～2026 年歷史數據"],
-  ["每月定期定額，下跌時另外加碼", "上限分 6 或 12 個月，每月固定扣款、一定執行，不因漲跌暫停，避免「全部買在高點」。加碼是額外的：用你另外預留的現金，收盤跌破布林通道下緣時加碼，最多 3 次、兩次至少隔 10 個交易日，沒用到的現金就留著。", "依據：分批投入的比較研究（例如 Vanguard 2012）；本站 20 年回測：這個加碼條件比隨便挑日子加碼好"],
-  ["定期檢視，不追著行情動", "照計畫的回顧頻率檢查兩件事：黃金有沒有超過上限、自己的收入、支出或可接受虧損有沒有改變。", "依據：資產配置的再平衡原則，用來控制風險，不是為了提高報酬"],
+  ["每月定期定額是基本", "上限分 6 或 12 個月，每月固定扣款、一定執行，不因漲跌暫停。定期定額求穩，但不可能每次都買在相對低點。", "依據：分批投入的比較研究（例如 Vanguard 2012）"],
+  ["技術面到甜蜜點時加碼攤低成本", "價格跌破布林通道下緣（技術面相對偏低）時，用你另外預留的現金加碼，把平均成本往下攤。最多 3 次、兩次至少隔 10 個交易日，沒用到的現金就留著。", "依據：本站 20 年回測，這個加碼條件比隨便挑日子加碼好；它幫你在相對低點多買一些，但不保證一定賺更多"],
+  ["定期檢視", "照計畫的回顧頻率檢查兩件事：黃金有沒有超過上限、自己的收入、支出或可接受虧損有沒有改變。", "依據：資產配置的再平衡原則，用來控制風險，不是為了提高報酬"],
 ];
 
 function makeFold(id, title, body) {
@@ -1232,9 +1233,9 @@ function renderDisciplineCard(target) {
     body.appendChild(el("p", { className: "note", textContent: "00708L 是 2 倍槓桿、每日重設：最壞跌幅用 2 倍粗估（一年約 58%、最大約 89%），實際可能更差。" }));
   }
   body.appendChild(
-    el("p", { className: "note", textContent: "本站用 20 年資料回測：回檔分批、均線、停利停損等擇時規則，都沒有比「單純少買一點」更好，所以金羅盤不提供買點或觸發價。技術指標只用來描述價格相對高或低。" })
+    el("p", { className: "note", textContent: "加碼條件只說明「依你的計畫，條件是否成立」，要不要加碼由你決定；其他技術指標用來描述價格相對高或低。" })
   );
-  return makeFold("discipline", "黃金購買紀律：三步驟（有依據、不猜買點）", body);
+  return makeFold("discipline", "黃金購買紀律：定期定額為基本，甜蜜點加碼", body);
 }
 
 function renderAboutFold(target) {
@@ -1349,7 +1350,7 @@ function renderNoviceView(target) {
     document.createTextNode(
       cap.cap
         ? "你的黃金上限 " + money(cap.cap) + "，" + (cap.over ? "已超過 " + money(cap.over) + "。" : "還可投入 " + money(cap.left) + "。")
-        : "金羅盤不猜買點：先建立計畫，算出你最多該放多少。"
+        : "先建立計畫，算出你最多該放多少，再每月定期定額。"
     )
   );
   card.appendChild(lead);
