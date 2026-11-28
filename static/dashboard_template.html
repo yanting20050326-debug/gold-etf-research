@@ -378,15 +378,15 @@ function entryAmounts(plan, left, cap) {
   const extraEach = extraPct ? ((cap || left) * extraPct) / 100 / EXTRA_RULE.tranches : 0;
   const extraLeft = Math.min(left, extraEach * (EXTRA_RULE.tranches - used));
   const result = { opt: opt, each: (left - extraLeft) / opt[2], extraPct: extraPct, extraEach: extraEach, extraLeft: extraLeft };
-  // 台企銀黃金存摺以公克為單位買賣（1 公克的整數倍），每期與每次加碼都換成整數公克。
+  // 台企銀黃金存摺（官網，2026-11-28 查證）：定期定額按金額扣款、每次至少 3,000 元，
+  // 換算成含小數的公克數；單筆買進（一次買進、手動加碼）才必須是 1 公克的整數倍。
   const target = SITE_DATA.targets[plan.code];
   const price = target ? priceInfo(target).price : null;
   if (plan.code === "TBBGOLD" && price > 0) {
-    const grams = Math.floor(result.each / price);
-    result.grams = Math.max(1, grams);
-    result.gramAmount = result.grams * price;
-    // 每期不到 1 公克：以每期 1 公克計，預算只夠幾期
-    if (grams < 1) result.affordablePeriods = Math.floor((left - extraLeft) / price);
+    if (opt[2] > 1) {
+      result.dcaGrams = result.each / price;
+      if (result.each < TBB_DCA_MIN) result.belowMin = Math.floor((left - extraLeft) / TBB_DCA_MIN);
+    }
     if (extraEach) {
       result.extraGrams = Math.max(1, Math.floor(extraEach / price));
       result.extraGramAmount = result.extraGrams * price;
@@ -395,9 +395,9 @@ function entryAmounts(plan, left, cap) {
   return result;
 }
 
-// 「每期 3 公克（約 11,703 元）」或「每期約 3,675 元」
+// 定期定額按金額：「約 7,000 元（約 1.79 公克）」
 function perPeriodText(a) {
-  if (a.grams) return a.grams + " 公克（約 " + money(a.gramAmount) + "）";
+  if (a.dcaGrams !== undefined) return "約 " + money(a.each) + "（約 " + a.dcaGrams.toFixed(2) + " 公克）";
   return "約 " + money(a.each);
 }
 
@@ -406,7 +406,8 @@ function extraEachText(a) {
   return "約 " + money(a.extraEach);
 }
 
-const TBB_DCA_NOTE = "台企銀黃金存摺以 1 公克的整數倍買賣；銀行的定期定額扣款是按金額（每次至少 3,000 元），想照公克買要自己下單。以銀行公告為準。";
+const TBB_DCA_MIN = 3000;
+const TBB_DCA_NOTE = "台企銀黃金存摺：定期定額按金額扣款（每次至少 3,000 元），換算成含小數的公克數；自己下單的單筆買進（一次買進、手動加碼）每次至少 1 公克，且須為 1 公克的整數倍。以銀行公告為準。";
 
 // 加碼條件現況：只描述「依你的計畫，條件成立與否」，不是買賣指令。
 function extraStatus(plan) {
@@ -2072,8 +2073,8 @@ function updatePlanOutputs() {
       head = "：一次投入 " + (isTbb ? Math.floor(left / price) + " 公克（約 " + money(Math.floor(left / price) * price) + "）" : money(left)) + "（以現價 " + fmtPrice(price, target) + unit + "計）。";
     } else if (isTbb) {
       head =
-        "：每期 " + perPeriodText(amounts) + "，共 " + opt[2] + " 期（以現價 " + fmtPrice(price, target) + unit + "計）。" +
-        (amounts.affordablePeriods !== undefined ? "⚠ 每期不到 1 公克，以每期 1 公克計，預算只夠約 " + amounts.affordablePeriods + " 期。" : "");
+        "：每期" + perPeriodText(amounts) + "，共 " + opt[2] + " 期（以現價 " + fmtPrice(price, target) + unit + "計）。" +
+        (amounts.belowMin !== undefined ? "⚠ 每期不到定期定額最低 3,000 元；以每期 3,000 元計，預算只夠約 " + amounts.belowMin + " 期，或改選分 6 個月。" : "");
     } else {
       head = "：每期約 " + money(each) + "，共 " + opt[2] + " 期（以現價 " + fmtPrice(price, target) + unit + "約可買 " + Math.floor(each / price).toLocaleString("en-US") + " 股／期）。";
     }

@@ -406,7 +406,7 @@ test("planToolRun：讀出進場方式與加碼比例；台企銀每期換成整
   assert.deepEqual(run.args, { code: "TBBGOLD", budget: 120000, entry: "m12", extraPct: 30 });
   const e = run.result.進場方式[0];
   assert.equal(e.每期金額, 7000);
-  assert.equal(e.每期公克, 1); // 7000 ÷ 4131
+  assert.equal(e.每期約公克, 1.69); // 定期定額按金額：7000 ÷ 4131，含小數
   assert.equal(e.加碼預算.每次加碼公克, 2); // 12000 ÷ 4131
   assert.match(run.result.提醒, /1 公克的整數倍/);
   assert.equal(planToolRun([{ role: "user", content: "10 萬一次買進" }], "TBBGOLD", site()).args.entry, "lump");
