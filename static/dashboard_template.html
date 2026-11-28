@@ -1170,12 +1170,12 @@ const EVIDENCE = {
     ["定期定額＋200 日均線暫停", 3.8, -9.0, "一次只買 45%", 4.5, -7.1],
     ["再加「跌破均線就出場」", 2.4, -11.6, "一次只買 36%", 3.6, -5.7],
   ],
-  // research/backtest_v4.py 全期結果
+  // research/backtest_v5.py 全期結果（定案版規則：上限全部每月定期定額，另外預留 30% 現金加碼）
   topup: [
-    ["全部定期定額", 4.81, -10.7, "—", false],
-    ["定期定額＋跌破布林下緣加碼（本站採用）", 4.83, -11.6, "61%", true],
-    ["定期定額＋回檔 1.5σ 加碼", 4.48, -11.6, "65%", false],
-    ["定期定額＋RSI < 30 加碼", 3.96, -10.9, "63%", false],
+    ["只做定期定額，預留現金不動", 3.70, -8.2, "—", false],
+    ["跌破布林下緣用預留現金加碼（本站做法）", 4.80, -11.5, "61%", true],
+    ["加碼次數相同、日子隨便挑", 4.43, -10.7, "—", false],
+    ["預留現金也平均定期定額", 4.81, -10.7, "—", false],
   ],
 };
 
@@ -1209,14 +1209,14 @@ function renderEvidenceCard() {
   card.appendChild(
     el("p", { className: "bt-summary", textContent: "三種規則都輸給「只少買一點」：報酬比較低，最差情況也比較差，前後兩段期間分開驗證也一樣。能降低風險的，主要是一開始放多少錢，所以金羅盤幫你算上限，不提供買點。" })
   );
-  card.appendChild(el("h3", { className: "why-h3", style: "margin-top:16px", textContent: "定期定額＋技術加碼，有沒有比較好？" }));
+  card.appendChild(el("h3", { className: "why-h3", style: "margin-top:16px", textContent: "每月定期定額＋預留現金加碼，有沒有比較好？" }));
   card.appendChild(
-    el("p", { className: "note", textContent: "70% 定期定額，30% 留著在技術面偏低時分 3 次加碼；和「全部定期定額」以及「加碼次數相同但日子隨機」比較，三組最後投入的錢一樣多。" })
+    el("p", { className: "note", textContent: "照本站規則：上限全部每月定期定額，另外預留上限 30% 的現金，跌破布林下緣時分 3 次加碼。報酬以「上限＋預留現金」的總資金計算，四種做法比較。" })
   );
   const wrap2 = el("div", { className: "bt-table-wrap" });
   const t2 = el("table", { className: "bt-table" });
   const h2 = el("tr", {});
-  ["買法", "平均報酬", "最差 5% 的起點", "贏過隨機加碼的比例"].forEach((t) => h2.appendChild(el("th", { textContent: t })));
+  ["做法", "平均報酬", "最差 5% 的起點", "贏過隨便挑日子的比例"].forEach((t) => h2.appendChild(el("th", { textContent: t })));
   t2.appendChild(h2);
   EVIDENCE.topup.forEach((r) => {
     const row = el("tr", { className: r[4] ? "mine" : "" });
@@ -1229,7 +1229,7 @@ function renderEvidenceCard() {
   wrap2.appendChild(t2);
   card.appendChild(wrap2);
   card.appendChild(
-    el("p", { className: "bt-summary", textContent: "技術條件確實比隨便加碼好。回測裡加碼的錢是從預算挪出來的，等待加碼期間錯過上漲，整體才和全部定期定額打平；金羅盤的做法是每月定期定額照常 100% 執行，加碼另用預留的現金，所以不會減少定期定額。加碼的價值是下跌時有規則可循，不保證賺更多。" })
+    el("p", { className: "bt-summary", textContent: "加碼條件確實比隨便挑日子好（勝率 61%，前後兩段期間都一樣）；但平均報酬和「把預留現金也平均定期定額」一樣，最壞情況還略差，因為加碼常發生在跌勢中。3 次加碼平均會觸發 2.8 次，預留的現金多半會用完。所以加碼的價值是下跌時有規則可循，不保證比單純定期定額賺更多。" })
   );
   const notes = el("ul", { className: "bt-notes" });
   [
@@ -1683,7 +1683,7 @@ function renderPlanAiBox() {
   title.appendChild(el("small", { textContent: "金福企幫你填好下面的欄位，你再確認、修改" }));
   box.appendChild(title);
   const row = el("div", { className: "plan-ai-row" });
-  const area = el("textarea", { maxLength: 300, rows: 2, placeholder: "例如：我想五年後存小孩的教育基金，總預算 20 萬，每月再投 3000，最多能接受虧一成" });
+  const area = el("textarea", { maxLength: 300, rows: 2, placeholder: "例如：我想五年後存小孩的教育基金，最多能接受虧 3 萬，每月定期定額 12 個月，另外留 3 萬跌的時候加碼" });
   area.value = PLAN_AI.text;
   area.setAttribute("aria-label", "用一句話描述你的黃金購買計畫");
   area.addEventListener("input", () => (PLAN_AI.text = area.value));
