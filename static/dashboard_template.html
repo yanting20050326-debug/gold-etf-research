@@ -1192,22 +1192,20 @@ function renderEvidenceCard() {
   const wrap = el("div", { className: "bt-table-wrap" });
   const table = el("table", { className: "bt-table" });
   const head = el("tr", {});
-  ["擇時規則", "平均報酬", "最差 5% 的起點", "對照：只少買一點", "平均報酬", "最差 5% 的起點"].forEach((t) => head.appendChild(el("th", { textContent: t })));
+  ["擇時規則", "平均報酬", "對照：只少買一點", "平均報酬"].forEach((t) => head.appendChild(el("th", { textContent: t })));
   table.appendChild(head);
   EVIDENCE.rows.forEach((r) => {
     const row = el("tr", {});
     row.appendChild(el("td", { textContent: r[0] }));
     row.appendChild(el("td", { textContent: pctText(r[1]) }));
-    row.appendChild(el("td", { textContent: pctText(r[2]) }));
     row.appendChild(el("td", { className: "mine-cell", textContent: r[3] }));
     row.appendChild(el("td", { className: "mine-cell", textContent: pctText(r[4]) }));
-    row.appendChild(el("td", { className: "mine-cell", textContent: pctText(r[5]) }));
     table.appendChild(row);
   });
   wrap.appendChild(table);
   card.appendChild(wrap);
   card.appendChild(
-    el("p", { className: "bt-summary", textContent: "三種規則都輸給「只少買一點」：報酬比較低，最差情況也比較差，前後兩段期間分開驗證也一樣。能降低風險的，主要是一開始放多少錢，所以金羅盤幫你算上限，不提供買點。" })
+    el("p", { className: "bt-summary", textContent: "三種規則的平均報酬都輸給「只少買一點」，前後兩段期間分開驗證也一樣。能降低風險的，主要是一開始放多少錢，所以金羅盤幫你算上限，不提供買點。" })
   );
   card.appendChild(el("h3", { className: "why-h3", style: "margin-top:16px", textContent: "每月定期定額＋預留現金加碼，有沒有比較好？" }));
   card.appendChild(
@@ -1216,20 +1214,19 @@ function renderEvidenceCard() {
   const wrap2 = el("div", { className: "bt-table-wrap" });
   const t2 = el("table", { className: "bt-table" });
   const h2 = el("tr", {});
-  ["做法", "平均報酬", "最差 5% 的起點", "贏過隨便挑日子的比例"].forEach((t) => h2.appendChild(el("th", { textContent: t })));
+  ["做法", "平均報酬", "贏過隨便挑日子的比例"].forEach((t) => h2.appendChild(el("th", { textContent: t })));
   t2.appendChild(h2);
   EVIDENCE.topup.forEach((r) => {
     const row = el("tr", { className: r[4] ? "mine" : "" });
     row.appendChild(el("td", { textContent: r[0] }));
     row.appendChild(el("td", { textContent: pctText(r[1]) }));
-    row.appendChild(el("td", { textContent: pctText(r[2]) }));
     row.appendChild(el("td", { textContent: r[3] }));
     t2.appendChild(row);
   });
   wrap2.appendChild(t2);
   card.appendChild(wrap2);
   card.appendChild(
-    el("p", { className: "bt-summary", textContent: "加碼條件確實比隨便挑日子好（勝率 61%，前後兩段期間都一樣）；但平均報酬和「把預留現金也平均定期定額」一樣，最壞情況還略差，因為加碼常發生在跌勢中。3 次加碼平均會觸發 2.8 次，預留的現金多半會用完。所以加碼的價值是下跌時有規則可循，不保證比單純定期定額賺更多。" })
+    el("p", { className: "bt-summary", textContent: "加碼條件確實比隨便挑日子好（勝率 61%，前後兩段期間都一樣）；但平均報酬和「把預留現金也平均定期定額」一樣。3 次加碼平均會觸發 2.8 次，預留的現金多半會用完。所以加碼的價值是下跌時有規則可循，不保證比單純定期定額賺更多。" })
   );
   const notes = el("ul", { className: "bt-notes" });
   [
