@@ -444,7 +444,7 @@ function updateTabActiveState() {
   });
 }
 
-// ---- 左欄：價格 + 現在該做什麼 --------------------------------------
+// ---- 左欄：價格 + 對照紀律在哪一格 --------------------------------------
 
 function stageSignalInfo(stage, signals) {
   if (!signals) return null;
@@ -488,7 +488,7 @@ function renderActionCard(target) {
   }
   card.appendChild(el("div", { className: "divider" }));
 
-  card.appendChild(el("h2", { textContent: "現在該做什麼？" }));
+  card.appendChild(el("h2", { textContent: "對照紀律，現在在哪一格？" }));
   const ps = target.indicators.pullback_stage;
   if (!ps) {
     card.appendChild(el("p", { className: "note", textContent: "資料不足，無法計算目前回檔幅度。" }));
@@ -993,10 +993,27 @@ function renderAboutFold(target) {
   return makeFold("about", "這個標的是什麼？", body);
 }
 
+// 內容需與實際行為一致：Worker 不記錄對話內容；次數限制在 KV 以 IP 為鍵暫存約 11 分鐘；
+// 計畫只存在 localStorage；模型頁面標示 Zero data retention。
+function renderPrivacyFold() {
+  const body = el("div", {});
+  const list = el("ul", { className: "rule-list" });
+  [
+    "數字（分批試算、成本比較、下跌情境）由程式計算，AI 只負責理解你的話和用白話說明；本站不給買賣指令，是否購買由你自己決定。",
+    "金福企與「用一句話建立計畫」由 Cloudflare Workers AI 的 Gemma 模型產生，Cloudflare 標示此模型不保留輸入資料。本站不保存你的對話與輸入內容，對話只存在目前這個分頁，關掉就清除。",
+    "為了限制使用次數，系統會以你的 IP 位址暫存一個計數器約 10 分鐘，之後自動刪除，不與其他資料結合。",
+    "購買計畫只存在你這台裝置的瀏覽器，不會上傳；按「清除重填」即可刪除。",
+    "每日 AI 推測分析由 Google Gemini 依本站的公開市場資料產生，可能有誤，請以原始資料為準。",
+  ].forEach((text) => list.appendChild(el("li", { textContent: text })));
+  body.appendChild(list);
+  return makeFold("privacy", "AI 與隱私說明", body);
+}
+
 function renderFolds(target) {
   const wrap = el("div", {});
   wrap.appendChild(renderDisciplineCard(target));
   wrap.appendChild(renderAboutFold(target));
+  wrap.appendChild(renderPrivacyFold());
   wrap.appendChild(
     el("p", {
       className: "footer-note",
@@ -1749,7 +1766,7 @@ function initAssistant() {
   form.appendChild(send);
   panel.appendChild(form);
   panel.appendChild(
-    el("p", { className: "assistant-note", textContent: "金福企根據本站最新數據回答，會用程式計算數字；不給買賣指令，也不知道新聞。僅供研究參考。" })
+    el("p", { className: "assistant-note", textContent: "金福企根據本站最新數據回答，數字由程式計算；不給買賣指令，對話不保存（見頁面下方「AI 與隱私說明」）。僅供研究參考。" })
   );
 
   Object.assign(ASSISTANT, { log: log, input: input, send: send, chips: chips, chipsToggle: chipsToggle, panel: panel, fab: fab });

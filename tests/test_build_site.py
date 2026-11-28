@@ -465,7 +465,7 @@ def test_render_html_includes_discipline_card():
     assert "開始第一筆 20%。" in html
     assert "不要無限攤平" in html
     assert "ps.hint" in html
-    assert "現在該做什麼？" in html
+    assert "對照紀律，現在在哪一格？" in html
 
 
 def test_render_html_includes_position_gauge_and_auto_refresh():
