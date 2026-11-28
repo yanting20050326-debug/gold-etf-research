@@ -86,3 +86,17 @@ def test_parse_history_raises_when_headers_or_rows_missing():
         parse_history("<table><tr><th>日期</th><th>其他</th></tr></table>")
     with pytest.raises(TbbGoldFetchError):
         parse_history(_history_page([]))
+
+
+def test_parse_current_quote_returns_none_on_weekend_empty_result():
+    # 2026-11-28（星期六）實際回傳：REC 為空物件、SIZE 0，附「系統錯誤」訊息——是沒有牌價，不是改版。
+    html = (
+        'var data = {"msgCode":"FE0001","message":"系統錯誤，請聯繫客服人員","result":true,'
+        '"data":{"REC":{},"SIZE":0},"Detail":"N"};\n var holiday_flag = "Y";'
+    )
+    assert parse_current_quote(html) is None
+
+
+def test_parse_current_quote_still_raises_when_data_key_is_missing():
+    with pytest.raises(TbbGoldFetchError):
+        parse_current_quote('var data = {"result":true};\n var holiday_flag = "N";')

@@ -63,7 +63,12 @@ def parse_current_quote(html: str) -> PassbookQuote | None:
         raise TbbGoldFetchError("當日牌價頁找不到內嵌資料，頁面可能已改版")
     try:
         payload = json.loads(match.group(1))
-        records = payload["data"]["REC"]["data"]
+        rec = payload["data"]["REC"]
+        # 週末／假日沒有掛牌時，銀行回 REC 為空物件、SIZE 為 0（並附「系統錯誤」訊息），
+        # 這是「今天沒有牌價」而不是改版：回 None，讓呼叫端沿用前一個交易日的牌價。
+        if not rec or payload["data"].get("SIZE") == 0:
+            return None
+        records = rec["data"]
     except (ValueError, KeyError, TypeError) as exc:
         raise TbbGoldFetchError(f"當日牌價資料格式不符：{exc}") from exc
     if not records:
