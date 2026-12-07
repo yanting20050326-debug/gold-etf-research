@@ -23,6 +23,9 @@ export function validatePlanReviewRequest(body) {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return { ok: false, error: "bad_request" };
   if (!TRADABLE.includes(raw.code)) return { ok: false, error: "bad_request" };
   const plan = sanitizePlanDraft(raw);
+  delete plan.purposeNote;
+  delete plan.customCondition;
+  if (typeof raw.lastExtraDate === "string" && /^\d{4}-\d{2}-\d{2}$/.test(raw.lastExtraDate)) plan.lastExtraDate = raw.lastExtraDate;
   plan.code = raw.code;
   if (typeof raw.nextReview === "string" && /^\d{4}-\d{2}-\d{2}$/.test(raw.nextReview)) plan.nextReview = raw.nextReview;
   const used = Number(raw.extraUsed);
@@ -64,6 +67,7 @@ export function computePlanFacts(site, plan, todayIso) {
       months: plan.months,
       extraCash: plan.extraCash,
       extraUsed: plan.extraUsed,
+      lastExtraDate: plan.lastExtraDate,
     });
     if (!pos.error) {
       if (pos.可接受虧損) facts.可接受虧損 = pos.可接受虧損;
@@ -91,7 +95,6 @@ export function computePlanFacts(site, plan, todayIso) {
     facts.黃金上限 = "未填（先填可接受虧損，網站會算出建議上限）";
   }
   facts.持有期間會用到這筆錢 = NEED_MONEY_LABEL[plan.needMoney] ?? "未填";
-  if (plan.customCondition) facts.自訂規則 = plan.customCondition;
 
   facts.回顧 = { 頻率: REVIEW_LABEL[plan.reviewEvery] ?? "未填" };
   if (plan.nextReview) {
@@ -116,7 +119,7 @@ export function buildPlanReviewPrompt(facts) {
 
 規則：
 1. 只能使用下面的事實，數字逐項照抄，不可改動、不可重算、不可補充事實裡沒有的資訊。
-2. 寫 3～5 點，每點一行、以「・」開頭，每點 50 字內；先講上限與進度（上限多少、已投入多少、每月固定扣款多少、約幾個月會扣到上限），有預留加碼現金就講加碼條件現在是否成立、已用幾次、每次多少（公克或股數加實際金額）（只說「依你的計畫，加碼條件成立／不成立」，不說「該買」），再講風險（上限全部投入時的最壞情境虧損、上限檢查），最後講回顧時間與提醒。
+2. 寫 3～5 點，每點一行、以「・」開頭，每點 50 字內；先講上限與進度（上限多少、已投入多少、每月固定扣款多少、僅在事實明列可到上限期數時才能寫會到上限，否則照列完整期數與剩餘預算），有預留加碼現金就講加碼條件現在是否成立、已用幾次、每次多少（公克或股數加實際金額）（只說「依你的計畫，加碼條件成立／不成立」，不說「該買」），再講風險（上限全部投入時的最壞情境虧損、上限檢查），最後講回顧時間與提醒。
 3. 只描述「對照你的計畫，目前是什麼狀態」，不給買賣指令、不談買點或價格會不會漲跌，不要寫「建議買進」「可以加碼」「應該賣出」「現在是好時機」。
    最壞情境是依歷史最壞跌幅估算，要寫「歷史最壞情境下」，並提醒未來可能更差。
 4. 最後一行固定寫：「・以上依你的計畫與目前資料整理，要不要行動由你決定。」

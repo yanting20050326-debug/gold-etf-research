@@ -737,7 +737,7 @@ def test_render_html_includes_ai_summary_render_hook():
 
     assert "renderAiSummary(target)" in html
     # 沒有摘要時要明講，不能讓區塊悄悄消失（之前就是這樣讓人以為只有國際盤有）。
-    assert "今日摘要暫時無法產生" in html
+    assert "暫無與這組行情相符的 AI 解讀" in html
     assert "summary.generated_date" in html
 
 
