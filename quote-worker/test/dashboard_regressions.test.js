@@ -2,14 +2,15 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import vm from "node:vm";
 import {readFileSync} from "node:fs";
-import {extraSignal} from "../src/position.js";
+import {extraSignal, calcPositionPlan} from "../src/position.js";
 import {validatePlanReviewRequest, reviewPlan} from "../src/plan_review.js";
 
-const template = readFileSync(new URL("../../static/dashboard_template.html", import.meta.url), "utf8");
+// Windows checkout 可能是 CRLF：先統一換行，下面切割初始化程式的標記才找得到。
+const template = readFileSync(new URL("../../static/dashboard_template.html", import.meta.url), "utf8").replace(/\r\n/g, "\n");
 const script = template.match(/<script>([\s\S]+)<\/script>/)[1].split("\nrenderDisclaimer();\ncurrentTargetCode =")[0];
 
 function sandbox() {
-  const ctx = vm.createContext({localStorage: {getItem: () => null}, document: {}, setTimeout: () => 0});
+  const ctx = vm.createContext({localStorage: {getItem: () => null}, document: {}, setTimeout: () => 0, Intl});
   vm.runInContext(script.replace("__DATA__", JSON.stringify({targets: {}})), ctx);
   return (source) => vm.runInContext(source, ctx);
 }
@@ -72,4 +73,34 @@ test("quote overlay rejects older quotes and hides mismatched AI copy", () => {
     const older=applyLiveQuote(t,{quote_date:"20261204",quote_time:"13:30:00",close:37.5});
     [good,newer,older,!!matchingSummary(t),t.latest.close].join(",")
   `), "true,true,false,false,38");
+});
+
+test("200,000 over 63 periods: whole-yuan debit, page and Worker agree, never above the cap", () => {
+  const run = sandbox();
+  const page = JSON.parse(run(`
+    const a = entryAmounts({code:"TBBGOLD", budget:200000, months:63}, 200000, 200000);
+    JSON.stringify({each:a.each, full:a.fullPeriods, rest:a.remainder})
+  `));
+  const site = {targets:{TBBGOLD:{display_name:"黃金存摺", latest:{close:3888}}}};
+  const worker = calcPositionPlan(site, {code:"TBBGOLD", budget:200000, months:63}).定期定額;
+  assert.deepEqual(page, {each:3174, full:63, rest:38});
+  assert.equal(worker.每月固定扣款, page.each);
+  assert.equal(worker.不超過上限的完整扣款期數, page.full);
+  assert.equal(worker.剩餘預算, page.rest);
+  assert.ok(page.each * page.full <= 200000);
+});
+
+test("COMEX: an official daily close is not overwritten by older minute quotes from the same session", () => {
+  const run = sandbox();
+  assert.equal(run(`
+    const official = () => ({code:"GCF", latest:{trading_date:"2026-12-04", close:4200, prev_close:4150, is_realtime:false, quote_time:null, session_closed:true}});
+    const r = (q) => { const t = official(); return applyLiveQuote(t, q) + "/" + t.latest.close; };
+    // 盤中建站：當天那一根只是暫時值（session_closed:false），同一盤較新的分鐘價照常更新
+    const live = {code:"GCF", latest:{trading_date:"2026-12-04", close:4160, is_realtime:true, quote_time:"2026-12-04 22:00", session_closed:false}};
+    const liveOk = applyLiveQuote(live, {quote_time:"2026-12-04 22:30", close:4170}) + "/" + live.latest.close;
+    const liveOld = applyLiveQuote(live, {quote_time:"2026-12-04 21:00", close:4150}) + "/" + live.latest.close;
+    [r({quote_time:"2026-12-05 05:59", close:4180}), r({quote_time:"2026-12-04 22:30", close:4170}),
+     r({quote_time:"2026-12-07 07:05", close:4210}), liveOk, liveOld,
+     comexSessionDate(quoteStamp({quote_time:"2026-07-03 04:59"}))].join(",")
+  `), "false/4200,false/4200,true/4210,true/4170,false/4170,2026-07-02");
 });

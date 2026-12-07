@@ -6,7 +6,7 @@ import json
 import os
 import shutil
 from dataclasses import asdict
-from datetime import UTC, date, datetime, time
+from datetime import UTC, date, datetime, time, timedelta
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
@@ -396,6 +396,33 @@ def _build_tbb_target(
     return target
 
 
+_TAIPEI = ZoneInfo("Asia/Taipei")
+_NEW_YORK = ZoneInfo("America/New_York")
+
+
+def comex_session_date(quote_time: str | None) -> str | None:
+    """台北時間的分鐘報價 → 它所屬的 COMEX 交易日（YYYY-MM-DD）。
+
+    CME 的交易日 D 從美東 D-1 18:00 開到 D 17:00，所以「美東時間 + 7 小時」的日期
+    就是交易日。例：台北 12/05 05:59（美東 12/04 16:59）屬於 12/04 的盤，
+    不能拿台北日期 12/05 當成比正式日線 12/04 新。格式不符回 None。
+    """
+    try:
+        taipei = datetime.strptime(quote_time or "", "%Y-%m-%d %H:%M").replace(tzinfo=_TAIPEI)
+    except ValueError:
+        return None
+    return (taipei.astimezone(_NEW_YORK) + timedelta(hours=7)).date().isoformat()
+
+
+def comex_session_closed(session_date: str, now: datetime | None) -> bool:
+    """交易日 D 的盤是否已收（美東 D 17:00 之後）。Yahoo 日線在盤中也會有「當天那一根」，
+    要收盤後才算正式日線；不知道現在時間時當作還沒收。"""
+    if now is None:
+        return False
+    close = datetime.combine(date.fromisoformat(session_date), time(17, 0), tzinfo=_NEW_YORK)
+    return now >= close
+
+
 def _build_intl_gold_target(
     points: list[PricePoint],
     as_of: str,
@@ -405,9 +432,17 @@ def _build_intl_gold_target(
     cache_dir: Path,
     market_context: str | None = None,
     intl_basis: dict | None = None,
+    now: datetime | None = None,
 ) -> dict:
     closes = [p.close for p in points]
     latest_point = points[-1]
+    # 最後一根日線已收盤＝正式日線：同一盤或更早的分鐘報價都不能蓋回去。
+    # 還沒收盤時，那一根只是盤中暫時值，照舊用較新的分鐘報價。
+    settled = comex_session_closed(latest_point.date, now)
+    if realtime is not None:
+        session = comex_session_date(realtime.quote_time)
+        if session is None or session < latest_point.date or (session == latest_point.date and settled):
+            realtime = None
     indicators = _compute_indicators(closes)
     own_change_pct = _pct_change(
         points[-2].close if len(points) >= 2 else None, latest_point.close
@@ -516,7 +551,9 @@ def build_payload(
             cache_dir,
             market_context,
             intl_basis,
+            now=generated_at,
         )
+        targets[INTL_GOLD_CODE]["latest"]["session_closed"] = comex_session_closed(macro_gold.points[-1].date, generated_at)
     if tbb_series and len(tbb_series) >= MIN_TBB_POINTS:
         targets[TBB_CODE] = _build_tbb_target(
             tbb_series,

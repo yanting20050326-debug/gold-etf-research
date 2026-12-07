@@ -372,7 +372,8 @@ const EXTRA_RULE = { tranches: 3, gapSessions: 10 };
 // 客戶可以填「每月扣款」或「定期定額月數」：只填月數時，每月扣款＝上限 ÷ 月數；兩個都填以每月扣款為準。
 function entryAmounts(plan, left, cap) {
   const months = Math.floor(planNum(plan.months));
-  const each = planNum(plan.monthly) || (cap && months ? cap / months : 0);
+  // 銀行按整數元扣款：由月數換算時無條件捨去到元，避免「顯示金額 × 期數」超過上限（例：20 萬 ÷ 63 期 → 3,174 元）。
+  const each = planNum(plan.monthly) || (cap && months ? Math.floor(cap / months) : 0);
   if (!each) return null;
   const used = Math.min(EXTRA_RULE.tranches, Math.max(0, parseInt(plan.extraUsed, 10) || 0));
   const extraCash = planNum(plan.extraCash);
@@ -2314,14 +2315,28 @@ function quoteStamp(quote) {
   return Date.parse(label.replace(" ", "T") + "+08:00");
 }
 
+// 分鐘報價的時間戳 → 所屬的 COMEX 交易日：CME 交易日 D 從美東 D-1 18:00 到 D 17:00，
+// 所以「美東時間 + 7 小時」的日期就是交易日（例：台北 12/05 05:59 屬於 12/04 的盤）。
+function comexSessionDate(stamp) {
+  if (!Number.isFinite(stamp)) return null;
+  const parts = new Intl.DateTimeFormat("en-CA", { timeZone: "America/New_York", year: "numeric", month: "2-digit", day: "2-digit" })
+    .formatToParts(new Date(stamp + 7 * 3600 * 1000));
+  const get = (type) => parts.find((p) => p.type === type).value;
+  return get("year") + "-" + get("month") + "-" + get("day");
+}
+
 const latestOverlay = Object.create(null);
 
 function applyLiveQuote(target, quote) {
   const time = quoteStamp(quote);
   if (!target || !Number.isFinite(time) || !Number.isFinite(quote.close) || quote.close <= 0) return false;
-  const day = quoteLabelTime(quote).slice(0, 10);
-  if (day < target.latest.trading_date) return false;
+  // COMEX 一個交易日會跨到台北隔天清晨，要換算成交易日才能和日線比較（與 build_site.comex_session_date 同一套規則）。
+  const day = target.code === "GCF" ? comexSessionDate(time) : quoteLabelTime(quote).slice(0, 10);
+  if (!day || day < target.latest.trading_date) return false;
+  // 正式日線已經涵蓋的交易日，不再被同一盤的分鐘報價蓋回去。
+  // ETF：日線只在收盤後發布。COMEX：Yahoo 盤中也有當天那一根，要建站時已收盤（session_closed）才算正式日線。
   if (["00635U", "00708L"].includes(target.code) && day === target.latest.trading_date && !target.latest.is_realtime) return false;
+  if (target.code === "GCF" && day === target.latest.trading_date && target.latest.session_closed) return false;
   const current = quoteStamp(target.latest);
   if (Number.isFinite(current) && time <= current) return false;
   Object.assign(target.latest, {close: quote.close, quote_time: quote.quote_time, quote_date: quote.quote_date || null,

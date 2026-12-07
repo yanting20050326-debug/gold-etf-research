@@ -863,3 +863,32 @@ def test_fetch_published_site_data_returns_parsed_json_on_success(monkeypatch):
     assert build_site_module._fetch_published_site_data() == {
         "targets": {"00635U": {"code": "00635U"}}
     }
+
+
+def test_comex_official_daily_close_is_not_overwritten_by_same_session_minute_quote(tmp_path, monkeypatch):
+    """虛構資料：12/04 正式日線 4,200 已發布；同一盤的分鐘價（台北 12/05 05:59）不能蓋回去。"""
+    from datetime import date
+
+    from gold_research.build_site import _build_intl_gold_target, comex_session_date
+
+    monkeypatch.delenv("GEMINI_API_KEY", raising=False)
+    points = [PricePoint(date=f"2026-11-{d:02d}", close=4100.0 + d) for d in range(1, 31)]
+    points.append(PricePoint(date="2026-12-04", close=4200.0))
+
+    def build(quote_time: str, price: float, now: datetime) -> dict:
+        return _build_intl_gold_target(
+            points, "2026-12-04", LatestQuote(price=price, quote_time=quote_time), None, date(2026, 12, 7), tmp_path, now=now
+        )["latest"]
+
+    after_close = datetime(2026, 12, 6, 2, 0, tzinfo=UTC)  # 美東 12/05 21:00，12/04 的盤早已收
+    during = datetime(2026, 12, 4, 15, 0, tzinfo=UTC)  # 美東 12/04 10:00，盤中
+    assert comex_session_date("2026-12-05 05:59") == "2026-12-04"
+    assert comex_session_date("2026-07-03 04:59") == "2026-07-02"  # 夏令時間
+    same = build("2026-12-05 05:59", 4180.0, after_close)
+    assert (same["close"], same["is_realtime"]) == (4200.0, False)
+    earlier = build("2026-12-04 22:30", 4170.0, after_close)
+    assert (earlier["close"], earlier["is_realtime"]) == (4200.0, False)
+    live = build("2026-12-04 22:30", 4170.0, during)  # 盤中：那一根日線只是暫時值，用分鐘價
+    assert (live["close"], live["is_realtime"]) == (4170.0, True)
+    nxt = build("2026-12-07 07:05", 4210.0, after_close)
+    assert (nxt["close"], nxt["is_realtime"]) == (4210.0, True)

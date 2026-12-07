@@ -90,7 +90,8 @@ export function calcPositionPlan(site, args) {
   // 定期定額：每月扣款由客戶自訂、固定不變；算「約幾個月會到上限」。沒填就不算。
   // 客戶可以填每月扣款或定期定額月數：只填月數時，每月扣款＝上限 ÷ 月數；兩個都填以每月扣款為準。
   const months = Math.floor(positive(args?.months) ?? 0);
-  const monthly = positive(args?.monthly) ?? (months ? cap / months : null);
+  // 銀行按整數元扣款：由月數換算時無條件捨去到元，避免「顯示金額 × 期數」超過上限（例：20 萬 ÷ 63 期 → 3,174 元）。
+  const monthly = positive(args?.monthly) ?? (months ? Math.floor(cap / months) : null);
   if (monthly) {
     const remaining = Math.max(0, cap - invested);
     const full = Math.floor((remaining + 1e-8) / monthly);
