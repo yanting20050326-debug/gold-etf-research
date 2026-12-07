@@ -41,25 +41,25 @@ test("browser review sends the minimal schema and computes the same remainder", 
   `), "TBBGOLD,200000,false,false,66,2000,true");
 });
 
-test("holiday gap counts ten confirmed sessions, and ignores an intraday-only dip", () => {
+test("holiday gap counts ten confirmed sessions; condition follows the composite score (>= 65)", () => {
   const run = sandbox();
   assert.equal(run(`
     const rows = ${JSON.stringify(observed)};
-    const target = {chart:rows.slice(0,9), latest:{close:36.9,is_realtime:true}, indicators:{bollinger:{lower:37}}};
+    const target = {chart:rows.slice(0,9), latest:{close:36.9,is_realtime:true}, indicators:{technical_score:{composite:70}}};
     SITE_DATA.targets["00635U"] = target;
     const plan = {code:"00635U",lastExtraDate:"2027-02-01",extraUsed:1};
     const gapBefore = extraStatus(plan).ready;
-    target.chart = rows.map((p,i) => i === 9 ? {...p,close:37.1} : p);
+    target.chart = rows; target.indicators.technical_score.composite = 64;
     const above = extraStatus(plan).ready;
-    target.chart = rows;
+    target.indicators.technical_score.composite = 65;
     [gapBefore,above,extraStatus(plan).ready,extraStatus(plan).daysSince].join(",")
   `), "false,false,true,10");
   const plan = {lastExtraDate:"2027-02-01", used:1};
-  const target = {chart:observed.slice(0,9),latest:{close:36.9,is_realtime:true},indicators:{bollinger:{lower:37}}};
+  const target = {chart:observed.slice(0,9),latest:{close:36.9,is_realtime:true},indicators:{technical_score:{composite:70}}};
   assert.equal(extraSignal(target,plan.lastExtraDate,plan.used).加碼條件成立,false);
-  target.chart = [...target.chart, {...observed.at(-1),close:37.1}];
+  target.chart = observed; target.indicators.technical_score.composite = 64;
   assert.equal(extraSignal(target,plan.lastExtraDate,plan.used).加碼條件成立,false);
-  target.chart = observed;
+  target.indicators.technical_score.composite = 65;
   assert.equal(extraSignal(target,plan.lastExtraDate,plan.used).加碼條件成立,true);
 });
 

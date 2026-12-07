@@ -12,22 +12,23 @@ export const RISK_REF = {
 
 // 定期定額是計畫主體：客戶自訂每月扣款金額，每月一定執行；扣到上限就回顧計畫。
 
-// 定期定額＋技術加碼（research/backtest_v4.py）：收盤跌破布林下緣時加碼，
+// 定期定額＋技術加碼（research/backtest_v6.py）：綜合冷熱分數 ≥ 65（偏冷）時加碼，
 // 次數不限、每次金額由客戶自訂（用到預留現金用完）；兩次至少隔 10 個已確認交易日（黃金存摺以牌價日期計）；加碼用客戶另外預留的現金，沒用到就留著。
 // 回測：比「同次數隨機加碼」好（勝率約 61%），但整體報酬與全部定期定額差不多。
-export const EXTRA_RULE = { gapSessions: 10 };
+export const EXTRA_RULE = { gapSessions: 10, coldScore: 65 };
 
-// 加碼條件：最近收盤價低於布林通道下緣（只描述條件是否成立，不是買賣指令）。
+// 加碼條件：綜合冷熱分數（建站依已確認收盤價算出的 RSI、布林、MA20、MACD 平均）≥ 65（只描述條件是否成立，不是買賣指令）。
 export function extraSignal(target, lastExtraDate, used = 0) {
   const chart = target?.chart ?? [];
   const price = chart.at(-1)?.close ?? (target?.latest?.is_realtime ? null : target?.latest?.close);
-  const lower = target?.indicators?.bollinger?.lower;
-  if (!Number.isFinite(price) || !Number.isFinite(lower)) return null;
+  const score = target?.indicators?.technical_score?.composite;
+  if (!Number.isFinite(price) || !Number.isFinite(score)) return null;
+  const cold = score >= EXTRA_RULE.coldScore;
   const sessions = new Set(chart.filter(p => Number.isFinite(p.close) && p.trading_date > lastExtraDate).map(p => p.trading_date));
   const gapOk = lastExtraDate ? sessions.size >= EXTRA_RULE.gapSessions : used === 0;
-  return { 收盤價: price, 布林下緣: Math.round(lower * 100) / 100, 跌破布林下緣: price < lower,
+  return { 收盤價: price, 綜合冷熱分數: Math.round(score), 偏冷門檻: EXTRA_RULE.coldScore, 達到偏冷: cold,
     ...(lastExtraDate ? {已確認交易日數: sessions.size} : {}),
-    加碼條件成立: price < lower && gapOk };
+    加碼條件成立: cold && gapOk };
 }
 
 const TRADABLE = ["TBBGOLD", "00635U", "00708L"];
@@ -140,7 +141,7 @@ export function calcPositionPlan(site, args) {
       已用次數: extraUsed,
       還沒用的加碼現金: round(left),
       ...(actual > 0 ? { 還可以加碼約幾次: Math.floor((left + 1e-8) / actual) } : {}),
-      條件: "收盤價跌破布林通道下緣；次數不限，兩次至少隔 10 個已確認交易日（黃金存摺以牌價日期計）；沒用到的現金就留著",
+      條件: "綜合冷熱分數 ≥ 65（偏冷）；次數不限，兩次至少隔 10 個已確認交易日（黃金存摺以牌價日期計）；沒用到的現金就留著",
       說明: "加碼是額外的單筆下單，不影響每月定期定額",
     };
     result.上限加加碼現金全部投入時的最壞情境虧損 = { 一年最壞: round(((cap + extraCash) * r.y1) / 100), 歷史最大跌幅: round(((cap + extraCash) * r.max) / 100) };

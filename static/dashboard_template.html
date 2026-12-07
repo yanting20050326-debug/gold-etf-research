@@ -371,10 +371,10 @@ const SCORE_ITEM_LABELS = { rsi14: "RSI", bollinger: "布林", ma20: "MA20", mac
 const RISK_REF = { source: "國際金價 2006～2026 年", spot: { y1: 29.1, max: 44.4 }, lev2: { y1: 58.2, max: 88.8 } };
 // 定期定額是計畫主體、每個月一定執行：每月固定扣款＝上限 ÷ 期數（不提供一次買進）。
 // 定期定額是計畫主體：客戶自訂每月扣款金額，每月一定執行；扣到上限就回顧計畫。
-// 加碼是額外的：用客戶另外預留的現金（research/backtest_v4.py 的條件），收盤跌破布林下緣時加碼，
+// 加碼是額外的：用客戶另外預留的現金，綜合冷熱分數 ≥ 65（偏冷）時加碼（research/backtest_v6.py），
 // 次數不限、每次金額由客戶自訂，用到預留現金用完為止；兩次至少隔 10 個已確認交易日（黃金存摺以牌價日期計）；
 // 沒用到的現金就留著，不強迫投入。
-const EXTRA_RULE = { gapSessions: 10 };
+const EXTRA_RULE = { gapSessions: 10, coldScore: 65 };
 
 // 每月扣款由客戶自訂、固定不變；網站算「約幾個月會到上限」＝（上限 − 已投入）÷ 每月扣款。
 // 每次加碼＝預留加碼現金 ÷ 3，單筆下單：存摺換成整數公克（至少 1 公克）、ETF 換成股數。
@@ -435,17 +435,18 @@ const TBB_DCA_NOTE = "台企銀黃金存摺：定期定額按金額扣款（每�
 // 加碼條件現況：只描述「依你的計畫，條件成立與否」，不是買賣指令。
 function extraStatus(plan) {
   const target = SITE_DATA.targets[plan.code];
-  const b = target && target.indicators.bollinger;
-  if (!target || !b || !Number.isFinite(b.lower)) return null;
+  // 綜合冷熱分數由建站程式依已確認收盤價（存摺為牌價）計算：RSI14、布林、MA20、MACD 平均
+  const ts = target && target.indicators.technical_score;
+  if (!target || !ts || !Number.isFinite(ts.composite)) return null;
   const price = target.chart?.at(-1)?.close;
   if (!Number.isFinite(price)) return null;
   const used = Math.max(0, parseInt(plan.extraUsed, 10) || 0);
   const sessions = new Set((target.chart || []).filter(p => Number.isFinite(p.close) &&
     p.trading_date > plan.lastExtraDate).map(p => p.trading_date));
   const daysSince = plan.lastExtraDate ? sessions.size : null;
-  const below = price < b.lower;
+  const below = ts.composite >= EXTRA_RULE.coldScore;
   const gapOk = daysSince === null ? used === 0 : daysSince >= EXTRA_RULE.gapSessions;
-  return { target: target, price: price, lower: b.lower, below: below, used: used, gapOk: gapOk, daysSince: daysSince, ready: below && gapOk };
+  return { target: target, price: price, score: ts.composite, below: below, used: used, gapOk: gapOk, daysSince: daysSince, ready: below && gapOk };
 }
 
 function riskFor(code) {
@@ -650,11 +651,11 @@ function renderExtraBox(plan, left, cap) {
   const st = extraStatus(plan);
   if (!st) return null;
   const box = el("div", { className: "extra-box" + (st.ready ? " on" : "") });
-  box.appendChild(el("b", { textContent: "加碼條件（收盤跌破布林下緣）：" + (st.below ? "目前成立" : "目前不成立") }));
+  box.appendChild(el("b", { textContent: "加碼條件（綜合冷熱分數 ≥ 65，偏冷）：" + (st.below ? "目前成立" : "目前不成立") }));
   box.appendChild(
     el("p", {
       textContent:
-        SHORT_NAMES[plan.code] + " 最近確認價 " + fmtPrice(st.price, st.target) + "，布林下緣 " + fmtPrice(st.lower, st.target) + "。已加碼 " + st.used + " 次，預留現金還剩約 " + money(a.extraLeft) +
+        SHORT_NAMES[plan.code] + " 綜合冷熱分數 " + Math.round(st.score) + "（最近確認價 " + fmtPrice(st.price, st.target) + "）。已加碼 " + st.used + " 次，預留現金還剩約 " + money(a.extraLeft) +
         (a.extraTimesLeft < 1 ? "，不夠再加碼一次。" : "，每次 " + extraEachText(a) + "，還可以加碼約 " + a.extraTimesLeft + " 次。") +
         (a.extraShort ? "⚠ 每次加碼金額不到 1 公克，照最低 1 公克加碼會比你設定的金額多。" : "") +
         (st.below && !st.gapOk ? st.daysSince === null ? "補填上次加碼日期後才能確認間隔。" : "距離上次加碼才 " + st.daysSince + " 個已確認交易日，依計畫要隔 10 個已確認交易日（黃金存摺以牌價日期計）。" : "") +
@@ -677,7 +678,7 @@ function renderExtraBox(plan, left, cap) {
     box.appendChild(btn);
     box.appendChild(el("small", { textContent: "加碼用的是另外預留的現金，不影響每月定期定額，也不計入上限的已投入。" }));
   }
-  box.appendChild(el("small", { textContent: "20 年回測：這個條件比隨便挑日子加碼好，但整體報酬和全部定期定額差不多；主要價值是下跌時有規則可循。" }));
+  box.appendChild(el("small", { textContent: "20 年回測：冷熱分數 ≥ 65 時加碼，比同次數隨便挑日子加碼好（約 71% 的起點勝出）；主要價值是下跌時有規則可循，不保證賺更多。" }));
   return box;
 }
 
@@ -1237,7 +1238,7 @@ function renderMacroCard() {
 const DISCIPLINE_V3 = [
   ["先決定黃金上限", "上限＝最多能接受的虧損 ÷ 黃金的歷史最壞跌幅（一年最壞約 29.1%、歷史最大跌幅約 44.4%）。兩個數字都列出，由你自己選。", "依據：部位控管原則；國際金價 2006～2026 年歷史數據"],
   ["每月定期定額是基本", "扣幾個月、每月扣多少由你自己決定；每月固定扣款、一定執行，不因漲跌暫停，扣到上限就回顧計畫。定期定額求穩，但不可能每次都買在相對低點。", "依據：分批投入的比較研究（例如 Vanguard 2012）"],
-  ["技術面到甜蜜點時加碼攤低成本", "以確認收盤價或牌價與布林下緣比較。次數不限、每次加碼金額由你自訂，用到預留現金用完為止；兩次至少隔 10 個已確認交易日（存摺以牌價日期計），沒用到的現金就留著。", "這是計畫條件，不代表此規則的投資成果。"],
+  ["技術面到甜蜜點時加碼攤低成本", "以已確認收盤價（存摺為牌價）算出的綜合冷熱分數達 65 以上（偏冷，RSI、布林、MA20、MACD 綜合）時加碼。次數不限、每次加碼金額由你自訂，用到預留現金用完為止；兩次至少隔 10 個已確認交易日（存摺以牌價日期計），沒用到的現金就留著。", "這是計畫條件，不代表此規則的投資成果。"],
   ["定期檢視", "照計畫的回顧頻率檢查兩件事：黃金有沒有超過上限、自己的收入、支出或可接受虧損有沒有改變。", "依據：資產配置的再平衡原則，用來控制風險，不是為了提高報酬"],
 ];
 
@@ -2061,7 +2062,7 @@ function updatePlanOutputs() {
       text +=
         "另外預留加碼現金 " + money(amounts.extraCash) + "（還剩約 " + money(amounts.extraLeft) + "）" +
         (amounts.extraEach
-          ? "：收盤跌破布林下緣時加碼一次 " + extraEachText(amounts) + "，還可以加碼約 " + amounts.extraTimesLeft + " 次" +
+          ? "：綜合冷熱分數 ≥ 65（偏冷）時加碼一次 " + extraEachText(amounts) + "，還可以加碼約 " + amounts.extraTimesLeft + " 次" +
             (amounts.extraShort ? "（⚠ 每次加碼金額不到 1 公克，照最低 1 公克加碼會比設定的多）" : "")
           : "：請填每次加碼金額") +
         "；次數不限，兩次至少隔 10 個已確認交易日（黃金存摺以牌價日期計），沒用到的現金就留著。";
