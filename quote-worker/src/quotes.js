@@ -77,6 +77,7 @@ export function parseTwseRow(row) {
   return {
     close: roundPrice(price),
     quote_time: row.t ?? "",
+    ...(/^\d{8}$/.test(row.d || "") ? { quote_date: row.d } : {}),
     is_realtime: true,
     prev_close: roundPrice(previousClose),
   };

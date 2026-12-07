@@ -34,6 +34,8 @@ def build_live_quotes_payload(
             quotes[code] = {
                 "close": realtime.price,
                 "quote_time": realtime.quote_time,
+                "quote_date": realtime.quote_date,
+                "prev_close": realtime.previous_close,
                 "is_realtime": True,
             }
     if intl_gold_realtime is not None:

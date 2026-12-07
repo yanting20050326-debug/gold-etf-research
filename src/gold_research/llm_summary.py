@@ -1,16 +1,4 @@
-"""用 Google Gemini 免費額度幫每個標的產生「今天可能為什麼漲跌」的推測摘要。
-
-**沒有接真實新聞來源。** 這裡是把價格變化、國際金價/匯率變化、技術面狀態丟給
-Gemini，讓它根據這些數字寫一段合理推測，不是引用真實新聞報導——這點在網頁上
-也會明確標示，避免看起來像是真的新聞摘要。
-
-每個標的一天只真的呼叫一次 API（用本地日期快取擋掉重複呼叫），原因：
-1. 排程任務每 5 分鐘重跑一次 build_site.py，若每次都呼叫會很快用光免費額度。
-2. 同一天多次呼叫可能得到互相矛盾的推測，對使用者沒有幫助。
-
-沒有設定 GEMINI_API_KEY 或呼叫失敗時一律回傳既有快取（可能是 None），
-不讓整個網站產生流程中斷。
-"""
+"""Generate qualitative market explanations for a known daily comparison basis."""
 
 from __future__ import annotations
 
@@ -39,6 +27,7 @@ AI_SUMMARY_DISCLAIMER = "AI 根據價格、市場因素（美元、利率、避�
 class AiSummary:
     text: str
     generated_date: str  # YYYY-MM-DD
+    basis: dict | None = None
 
 
 def generate_daily_summary(
@@ -50,10 +39,16 @@ def generate_daily_summary(
     cache_path: Path,
     today: date,
     market_context: str | None = None,
+    *,
+    basis: dict | None = None,
 ) -> AiSummary | None:
-    """幫 `display_name` 這個標的產生今天的漲跌推測摘要，一天只真的呼叫一次。"""
+    """Reuse same-day summaries only when the daily comparison basis matches."""
     cached = _read_cache(cache_path)
-    if cached is not None and cached.generated_date == today.isoformat():
+    if (
+        cached is not None
+        and cached.generated_date == today.isoformat()
+        and cached.basis == basis
+    ):
         return cached
 
     api_key = os.environ.get("GEMINI_API_KEY")
@@ -69,11 +64,13 @@ def generate_daily_summary(
         technical_label,
         market_context,
     )
+    if basis is not None:
+        prompt += "\n網站另行顯示程式計算的數字。只寫定性的因素推測，不輸出數字、漲跌幅、價格或日期。"
     text = _call_gemini(display_name, api_key, prompt)
-    if text is None:
+    if not text or (basis is not None and re.search(r"\d|[%％]|百分之", text)):
         return cached
 
-    summary = AiSummary(text=text, generated_date=today.isoformat())
+    summary = AiSummary(text=text, generated_date=today.isoformat(), basis=basis)
     _write_cache(cache_path, summary)
     return summary
 
@@ -147,6 +144,7 @@ def restore_cache_from_published(
             AiSummary(
                 text=summary["text"],
                 generated_date=summary.get("generated_date") or fallback_date,
+                basis=summary.get("basis"),
             ),
         )
         restored += 1
@@ -169,7 +167,11 @@ def _build_prompt(
         f"- 技術面狀態：{technical_label or '資料不足'}",
     ]
     if market_context:
-        lines += ["", "影響金價的其他因素（程式計算的 5 日變化與規則判斷，以及附來源的近 7 日國際新聞綜合）：", market_context]
+        lines += [
+            "",
+            "影響金價的其他因素（程式計算的 5 日變化與規則判斷，以及附來源的近 7 日國際新聞綜合）：",
+            market_context,
+        ]
     lines += [
         "",
         "請用繁體中文寫 2-3 句話，綜合上面的價格、市場因素與新聞，推測可能的漲跌原因。",
@@ -193,7 +195,11 @@ def _read_cache(cache_path: Path) -> AiSummary | None:
         return None
     try:
         raw = json.loads(cache_path.read_text(encoding="utf-8"))
-        return AiSummary(text=raw["text"], generated_date=raw["generated_date"])
+        return AiSummary(
+            text=raw["text"],
+            generated_date=raw["generated_date"],
+            basis=raw.get("basis"),
+        )
     except (json.JSONDecodeError, KeyError, OSError):
         return None
 
@@ -202,7 +208,11 @@ def _write_cache(cache_path: Path, summary: AiSummary) -> None:
     cache_path.parent.mkdir(parents=True, exist_ok=True)
     cache_path.write_text(
         json.dumps(
-            {"text": summary.text, "generated_date": summary.generated_date},
+            {
+                "text": summary.text,
+                "generated_date": summary.generated_date,
+                **({"basis": summary.basis} if summary.basis is not None else {}),
+            },
             ensure_ascii=False,
             indent=2,
         ),

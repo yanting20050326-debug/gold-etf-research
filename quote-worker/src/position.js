@@ -13,16 +13,21 @@ export const RISK_REF = {
 // 定期定額是計畫主體：客戶自訂每月扣款金額，每月一定執行；扣到上限就回顧計畫。
 
 // 定期定額＋技術加碼（research/backtest_v4.py）：收盤跌破布林下緣時加碼，
-// 最多 3 次、兩次至少隔 10 個交易日（約 14 天）；加碼用客戶另外預留的現金，沒用到就留著。
+// 最多 3 次、兩次至少隔 10 個已確認交易日（黃金存摺以牌價日期計）；加碼用客戶另外預留的現金，沒用到就留著。
 // 回測：比「同次數隨機加碼」好（勝率約 61%），但整體報酬與全部定期定額差不多。
-export const EXTRA_RULE = { tranches: 3, gapDays: 14 };
+export const EXTRA_RULE = { tranches: 3, gapSessions: 10 };
 
 // 加碼條件：最近收盤價低於布林通道下緣（只描述條件是否成立，不是買賣指令）。
-export function extraSignal(target) {
-  const price = target?.latest?.close;
+export function extraSignal(target, lastExtraDate, used = 0) {
+  const chart = target?.chart ?? [];
+  const price = chart.at(-1)?.close ?? (target?.latest?.is_realtime ? null : target?.latest?.close);
   const lower = target?.indicators?.bollinger?.lower;
   if (!Number.isFinite(price) || !Number.isFinite(lower)) return null;
-  return { 收盤價: price, 布林下緣: Math.round(lower * 100) / 100, 跌破布林下緣: price < lower };
+  const sessions = new Set(chart.filter(p => Number.isFinite(p.close) && p.trading_date > lastExtraDate).map(p => p.trading_date));
+  const gapOk = lastExtraDate ? sessions.size >= EXTRA_RULE.gapSessions : used === 0;
+  return { 收盤價: price, 布林下緣: Math.round(lower * 100) / 100, 跌破布林下緣: price < lower,
+    ...(lastExtraDate ? {已確認交易日數: sessions.size} : {}),
+    加碼條件成立: price < lower && gapOk && used < EXTRA_RULE.tranches };
 }
 
 const TRADABLE = ["TBBGOLD", "00635U", "00708L"];
@@ -85,12 +90,26 @@ export function calcPositionPlan(site, args) {
   // 定期定額：每月扣款由客戶自訂、固定不變；算「約幾個月會到上限」。沒填就不算。
   // 客戶可以填每月扣款或定期定額月數：只填月數時，每月扣款＝上限 ÷ 月數；兩個都填以每月扣款為準。
   const months = Math.floor(positive(args?.months) ?? 0);
-  const monthly = positive(args?.monthly) ?? (months ? cap / months : null);
+  // 銀行按整數元扣款：由月數換算時無條件捨去到元，避免「顯示金額 × 期數」超過上限（例：20 萬 ÷ 63 期 → 3,174 元）。
+  const monthly = positive(args?.monthly) ?? (months ? Math.floor(cap / months) : null);
   if (monthly) {
+    const remaining = Math.max(0, cap - invested);
+    const full = Math.floor((remaining + 1e-8) / monthly);
+    const rest = Math.max(0, remaining - full * monthly);
+    const min = code === "TBBGOLD" ? 3000 : 0;
+    const periodInfo = remaining <= 0
+      ? { 狀態: "已扣到上限，請回顧計畫" }
+      : monthly < min
+        ? { 狀態: "每期金額低於定期定額最低金額" }
+        : rest < 1e-8
+          ? { 約幾個月會到上限: full }
+          : { 不超過上限的完整扣款期數: full, 剩餘預算: round(rest, 2),
+              狀態: "下一筆完整扣款會超過上限",
+              ...(rest < min ? { 餘額限制: "剩餘預算低於每次定期定額最低金額，不計入期數" } : {}) };
     result.定期定額 = {
       ...(months && !positive(args?.monthly) ? { 定期定額月數: months } : {}),
       每月固定扣款: round(monthly),
-      ...(result.還可投入 <= 0 ? { 狀態: "已扣到上限，回顧時決定要不要調整上限或停扣" } : { 約幾個月會到上限: Math.ceil(result.還可投入 / monthly) }),
+      ...periodInfo,
       // 台企銀黃金存摺：定期定額按金額扣款（每次至少 3,000 元）換算成含小數的公克
       ...(code === "TBBGOLD" && price > 0
         ? { 每月約公克: round(monthly / price, 2), ...(monthly < 3000 ? { 低於定期定額最低金額: "台企銀定期定額每次至少 3,000 元" } : {}) }
@@ -117,13 +136,12 @@ export function calcPositionPlan(site, args) {
       已用次數: extraUsed,
       最多次數: EXTRA_RULE.tranches,
       還沒用的加碼現金: round(extraEach * (EXTRA_RULE.tranches - extraUsed)),
-      條件: "收盤價跌破布林通道下緣；兩次至少隔 10 個交易日；沒用到的現金就留著",
+      條件: "收盤價跌破布林通道下緣；兩次至少隔 10 個已確認交易日（黃金存摺以牌價日期計）；沒用到的現金就留著",
       說明: "加碼是額外的單筆下單，不影響每月定期定額",
     };
     result.上限加加碼現金全部投入時的最壞情境虧損 = { 一年最壞: round(((cap + extraCash) * r.y1) / 100), 歷史最大跌幅: round(((cap + extraCash) * r.max) / 100) };
-    const sig = extraSignal(target);
-    if (sig) result.加碼條件現況 = { ...sig, 說明: sig.跌破布林下緣 ? "加碼條件目前成立" : "加碼條件目前不成立" };
-    result.加碼回測說明 = "20 年回測：跌破布林下緣加碼比同次數隨機挑日子加碼好（勝率約 61%）。";
+    const sig = extraSignal(target, args?.lastExtraDate, extraUsed);
+    if (sig) result.加碼條件現況 = { ...sig, 說明: sig.加碼條件成立 ? "加碼條件目前成立" : "加碼條件目前不成立" };
   }
   result.提醒 =
     "上限是用歷史最壞跌幅估算，未來可能跌得更深；定期定額每月照常執行，是為了避免全部買在高點，不是為了賺更多。這是依站上紀律的試算，不是買賣建議。" +

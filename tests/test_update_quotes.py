@@ -30,11 +30,15 @@ def test_build_live_quotes_payload_includes_twse_and_intl_gold_quotes():
 
     assert payload["quotes"]["00635U"] == {
         "close": 45.89,
+        "quote_date": "20260831",
+        "prev_close": 45.5,
         "quote_time": "13:30:00",
         "is_realtime": True,
     }
     assert payload["quotes"]["00708L"] == {
         "close": 82.70,
+        "quote_date": "20260831",
+        "prev_close": 81.0,
         "quote_time": "13:30:00",
         "is_realtime": True,
     }

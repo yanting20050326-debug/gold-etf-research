@@ -237,7 +237,45 @@ def test_restored_cache_prevents_a_second_api_call_the_same_day(tmp_path, monkey
 def test_prompt_labels_time_ranges_and_defers_to_rule_judgments():
     from gold_research.llm_summary import _build_prompt
 
-    prompt = _build_prompt("國際金價", 3.75, 3.75, -0.82, "偏冷", "- 美元指數：104，5 日變化 +0.11%（規則判斷：中性）")
+    prompt = _build_prompt(
+        "國際金價",
+        3.75,
+        3.75,
+        -0.82,
+        "偏冷",
+        "- 美元指數：104，5 日變化 +0.11%（規則判斷：中性）",
+    )
     assert "單日漲跌幅：+3.75%" in prompt
     assert "時間範圍" in prompt and "近 5 日" in prompt
     assert "「中性」的因素不可寫成主要原因" in prompt
+
+
+def test_revised_comparison_invalidates_same_day_cache(tmp_path, monkeypatch):
+    monkeypatch.setenv("GEMINI_API_KEY", "fake")
+    calls = []
+    monkeypatch.setattr(
+        "gold_research.llm_summary._call_gemini",
+        lambda *args: calls.append(args) or "美元走強可能限制金價。",
+    )
+    p, day = tmp_path / "summary.json", date(2026, 12, 4)
+    basis = {"date": "2026-12-04", "close": 37.55, "ref": 37.37}
+    first = generate_daily_summary("ETF", 0.48, 0.33, None, None, p, day, basis=basis)
+    assert first.basis == basis
+    assert (
+        generate_daily_summary("ETF", 0.48, 0.33, None, None, p, day, basis=basis)
+        == first
+    )
+    later = dict(basis, close=37.6)
+    assert (
+        generate_daily_summary("ETF", 0.62, 0.33, None, None, p, day, basis=later).basis
+        == later
+    )
+    assert len(calls) == 2
+    monkeypatch.setattr(
+        "gold_research.llm_summary._call_gemini", lambda *args: "上漲 1.30%。"
+    )
+    assert generate_daily_summary(
+        "ETF", 0.80, 0.33, None, None, p, day, basis=dict(basis, close=37.67)
+    ) == first.__class__(
+        text=first.text, generated_date=first.generated_date, basis=later
+    )

@@ -335,7 +335,7 @@
       </div>
       <div class="topbar-right">
         <a class="plan-link" href="#plan">我的購買計畫</a>
-        <div class="status"><span class="live-dot"></span><span id="page-updated-line">更新 <span id="page-updated-time">--:--:--</span></span></div>
+        <div class="status"><span class="live-dot"></span><span id="page-updated-line">頁面查詢時間 <span id="page-updated-time">--:--:--</span></span></div>
       </div>
     </div>
   </header>
@@ -364,21 +364,25 @@ const RISK_REF = { source: "國際金價 2006～2026 年", spot: { y1: 29.1, max
 // 定期定額是計畫主體、每個月一定執行：每月固定扣款＝上限 ÷ 期數（不提供一次買進）。
 // 定期定額是計畫主體：客戶自訂每月扣款金額，每月一定執行；扣到上限就回顧計畫。
 // 加碼是額外的：用客戶另外預留的現金（research/backtest_v4.py 的條件），收盤跌破布林下緣時加碼，
-// 最多 3 次、兩次至少隔 10 個交易日（約 14 天）；沒用到的現金就留著，不強迫投入。
-const EXTRA_RULE = { tranches: 3, gapDays: 14 };
+// 最多 3 次、兩次至少隔 10 個已確認交易日（黃金存摺以牌價日期計）；沒用到的現金就留著，不強迫投入。
+const EXTRA_RULE = { tranches: 3, gapSessions: 10 };
 
 // 每月扣款由客戶自訂、固定不變；網站算「約幾個月會到上限」＝（上限 − 已投入）÷ 每月扣款。
 // 每次加碼＝預留加碼現金 ÷ 3，單筆下單：存摺換成整數公克（至少 1 公克）、ETF 換成股數。
 // 客戶可以填「每月扣款」或「定期定額月數」：只填月數時，每月扣款＝上限 ÷ 月數；兩個都填以每月扣款為準。
 function entryAmounts(plan, left, cap) {
   const months = Math.floor(planNum(plan.months));
-  const each = planNum(plan.monthly) || (cap && months ? cap / months : 0);
+  // 銀行按整數元扣款：由月數換算時無條件捨去到元，避免「顯示金額 × 期數」超過上限（例：20 萬 ÷ 63 期 → 3,174 元）。
+  const each = planNum(plan.monthly) || (cap && months ? Math.floor(cap / months) : 0);
   if (!each) return null;
   const used = Math.min(EXTRA_RULE.tranches, Math.max(0, parseInt(plan.extraUsed, 10) || 0));
   const extraCash = planNum(plan.extraCash);
   const extraEach = extraCash / EXTRA_RULE.tranches;
-  const monthsToCap = cap ? Math.ceil(left / each) : null;
-  const result = { each: each, months: months || null, fromMonths: !planNum(plan.monthly), monthsToCap: monthsToCap, reached: cap > 0 && left <= 0, extraCash: extraCash, extraEach: extraEach, extraLeft: extraEach * (EXTRA_RULE.tranches - used) };
+  const fullPeriods = Math.floor((left + 1e-8) / each);
+  const remainder = Math.max(0, left - fullPeriods * each);
+  const minimum = plan.code === "TBBGOLD" ? TBB_DCA_MIN : 0;
+  const monthsToCap = cap && each >= minimum && remainder < 1e-8 ? fullPeriods : null;
+  const result = { each: each, months: months || null, fromMonths: !planNum(plan.monthly), monthsToCap, fullPeriods, remainder, reached: cap > 0 && left <= 0, extraCash: extraCash, extraEach: extraEach, extraLeft: extraEach * (EXTRA_RULE.tranches - used) };
   // 台企銀黃金存摺（官網，2026-11-28 查證）：定期定額按金額扣款、每次至少 3,000 元，
   // 換算成含小數的公克數；單筆買進（手動加碼）必須是 1 公克的整數倍。
   const target = SITE_DATA.targets[plan.code];
@@ -419,15 +423,14 @@ function extraStatus(plan) {
   const target = SITE_DATA.targets[plan.code];
   const b = target && target.indicators.bollinger;
   if (!target || !b || !Number.isFinite(b.lower)) return null;
-  const price = priceInfo(target).price;
+  const price = target.chart?.at(-1)?.close;
+  if (!Number.isFinite(price)) return null;
   const used = Math.min(EXTRA_RULE.tranches, Math.max(0, parseInt(plan.extraUsed, 10) || 0));
-  let daysSince = null;
-  if (plan.lastExtraDate) {
-    const ms = new Date(todayIso() + "T00:00:00") - new Date(plan.lastExtraDate + "T00:00:00");
-    daysSince = Math.round(ms / 86400000);
-  }
+  const sessions = new Set((target.chart || []).filter(p => Number.isFinite(p.close) &&
+    p.trading_date > plan.lastExtraDate).map(p => p.trading_date));
+  const daysSince = plan.lastExtraDate ? sessions.size : null;
   const below = price < b.lower;
-  const gapOk = daysSince === null || daysSince >= EXTRA_RULE.gapDays;
+  const gapOk = daysSince === null ? used === 0 : daysSince >= EXTRA_RULE.gapSessions;
   return { target: target, price: price, lower: b.lower, below: below, used: used, gapOk: gapOk, daysSince: daysSince, ready: below && gapOk && used < EXTRA_RULE.tranches };
 }
 
@@ -510,7 +513,7 @@ function formatBuildCheckedTime() {
 function priceInfo(target) {
   const price = target.latest.close;
   let ref = target.latest.prev_close;
-  if ((ref === null || ref === undefined) && target.chart && target.chart.length > 1) {
+  if (!target.latest.is_realtime && (ref === null || ref === undefined) && target.chart && target.chart.length > 1) {
     ref = target.chart[target.chart.length - 2].close;
   }
   const abs = ref ? price - ref : null;
@@ -536,17 +539,15 @@ function quoteLine(target) {
     return line;
   }
   if (target.latest.is_realtime) {
-    line.appendChild(el("span", { className: "live-dot" }));
-    let text = "盤中即時價 " + (target.latest.quote_time || "") + "，非官方公告價";
-    if (target.quote_delay_note) text += "（Yahoo 免費報價約延遲 10 分鐘）";
-    line.appendChild(document.createTextNode(text));
+    const observed = quoteStamp(target.latest);
+    const age = Date.now() - observed;
+    const fresh = Number.isFinite(age) && age >= 0 && age < 20 * 60000;
+    if (fresh && target.code !== "GCF") line.appendChild(el("span", { className: "live-dot" }));
+    line.appendChild(document.createTextNode("最近報價 " + quoteLabelTime(target.latest) +
+      "（非官方收盤" + (target.quote_delay_note ? "，Yahoo 延遲報價" : "") + "）"));
   } else {
-    const checked = formatBuildCheckedTime();
-    line.appendChild(
-      document.createTextNode(
-        "最新收盤 " + target.latest.trading_date + "（非即時" + (checked ? "，" + checked + " 查核仍為最新" : "") + "）"
-      )
-    );
+    line.appendChild(document.createTextNode((target.code === "TBBGOLD" ? "歷史賣出牌價 " : "最近日線收盤 ") +
+      target.latest.trading_date + "（非即時）"));
   }
   return line;
 }
@@ -639,10 +640,10 @@ function renderExtraBox(plan, left, cap) {
   box.appendChild(
     el("p", {
       textContent:
-        SHORT_NAMES[plan.code] + " 現價 " + fmtPrice(st.price, st.target) + "，布林下緣 " + fmtPrice(st.lower, st.target) + "。已加碼 " + st.used + "／" + EXTRA_RULE.tranches + " 次" +
+        SHORT_NAMES[plan.code] + " 最近確認價 " + fmtPrice(st.price, st.target) + "，布林下緣 " + fmtPrice(st.lower, st.target) + "。已加碼 " + st.used + "／" + EXTRA_RULE.tranches + " 次" +
         (st.used >= EXTRA_RULE.tranches ? "，預留的加碼現金已用完。" : "，每次 " + extraEachText(a) + "。") +
         (a.extraShort ? "⚠ 預留加碼現金不足：每次不到 1 公克，照最低 1 公克加碼會超出預留金額，建議提高預留加碼現金。" : "") +
-        (st.below && !st.gapOk ? "距離上次加碼才 " + st.daysSince + " 天，依計畫要隔 10 個交易日（約 14 天）。" : "") +
+        (st.below && !st.gapOk ? st.daysSince === null ? "補填上次加碼日期後才能確認間隔。" : "距離上次加碼才 " + st.daysSince + " 個已確認交易日，依計畫要隔 10 個已確認交易日（黃金存摺以牌價日期計）。" : "") +
         (st.ready ? "依你的計畫，這是可以加碼的時候；要不要做由你決定。" : ""),
     })
   );
@@ -1056,12 +1057,31 @@ function renderTechnicalScore(target) {
   return card;
 }
 
+function matchingSummary(target) {
+  const summary = target.ai_summary;
+  const b = summary?.basis;
+  if (!b) return null;
+  const same = (latest, date, close, ref) => latest?.trading_date === date &&
+    (!latest.is_realtime || quoteLabelTime(latest).slice(0,10) === date) &&
+    Number.isFinite(latest.close) && Number.isFinite(close) && Math.abs(latest.close - close) < 0.005 &&
+    (ref == null ? latest.prev_close == null : Number.isFinite(latest.prev_close) && Math.abs(latest.prev_close - ref) < 0.005);
+  return same(target.latest, b.date, b.close, b.ref) &&
+    (!b.intl_date || same(SITE_DATA.targets.GCF?.latest, b.intl_date, b.intl_close, b.intl_ref)) ? summary : null;
+}
+
+function marketFacts(target) {
+  const {pct} = priceInfo(target);
+  return "行情基準 " + (target.latest.is_realtime ? quoteLabelTime(target.latest) : target.latest.trading_date) +
+    "：" + (pct == null ? "尚無可確認的比較基準" : (pct >= 0 ? "+" : "−") + Math.abs(pct).toFixed(2) + "%（相對基準價）");
+}
+
 function renderAiSummary(target) {
   const card = el("div", { className: "panel" });
   card.appendChild(el("h2", { textContent: "AI 推測：今天可能的漲跌原因" }));
-  const summary = target.ai_summary;
+  const summary = matchingSummary(target);
+  card.appendChild(el("p", { className: "note", textContent: marketFacts(target) }));
   if (!summary) {
-    card.appendChild(el("p", { className: "note", textContent: "今日摘要暫時無法產生，系統會在下次更新時自動重試。" }));
+    card.appendChild(el("p", { className: "note", textContent: "暫無與這組行情相符的 AI 解讀。" }));
     return card;
   }
   card.appendChild(el("p", { className: "ai-text", textContent: summary.text }));
@@ -1094,17 +1114,18 @@ function fmtDriverValue(item) {
 function renderWhyCard(target) {
   const drivers = SITE_DATA.market_drivers;
   const card = el("div", { className: "panel why-card" });
-  card.appendChild(el("h2", { textContent: "今天金價為什麼這樣動" }));
+  card.appendChild(el("h2", { textContent: "行情與可能影響因素" }));
 
-  const summary = target.ai_summary;
+  const summary = matchingSummary(target);
   const verdict = el("div", { className: "why-verdict" });
   verdict.appendChild(el("span", { className: "why-tag", textContent: "AI 綜合推測" }));
+  verdict.appendChild(el("p", { className: "note", textContent: marketFacts(target) }));
   if (summary) {
     verdict.appendChild(el("p", { className: "ai-text", textContent: summary.text }));
     const stale = summary.generated_date && summary.generated_date !== todayIso();
     if (stale) verdict.appendChild(el("p", { className: "note", textContent: "（產生日 " + summary.generated_date + "，今日新推測尚未產生）" }));
   } else {
-    verdict.appendChild(el("p", { className: "note", textContent: "今日推測暫時無法產生，系統會在下次更新時自動重試。" }));
+    verdict.appendChild(el("p", { className: "note", textContent: "暫無與這組行情相符的 AI 解讀。" }));
   }
   card.appendChild(verdict);
 
@@ -1202,7 +1223,7 @@ function renderMacroCard() {
 const DISCIPLINE_V3 = [
   ["先決定黃金上限", "上限＝最多能接受的虧損 ÷ 黃金的歷史最壞跌幅（一年最壞約 29.1%、歷史最大跌幅約 44.4%）。兩個數字都列出，由你自己選。", "依據：部位控管原則；國際金價 2006～2026 年歷史數據"],
   ["每月定期定額是基本", "扣幾個月、每月扣多少由你自己決定；每月固定扣款、一定執行，不因漲跌暫停，扣到上限就回顧計畫。定期定額求穩，但不可能每次都買在相對低點。", "依據：分批投入的比較研究（例如 Vanguard 2012）"],
-  ["技術面到甜蜜點時加碼攤低成本", "價格跌破布林通道下緣（技術面相對偏低）時，用你另外預留的現金加碼，把平均成本往下攤。最多 3 次、兩次至少隔 10 個交易日，沒用到的現金就留著。", "依據：本站 20 年回測，這個加碼條件比隨便挑日子加碼好；它幫你在相對低點多買一些，但不保證一定賺更多"],
+  ["技術面到甜蜜點時加碼攤低成本", "以確認收盤價或牌價與布林下緣比較。最多 3 次、兩次至少隔 10 個已確認交易日（存摺以牌價日期計），沒用到的現金就留著。", "這是計畫條件，不代表此規則的投資成果。"],
   ["定期檢視", "照計畫的回顧頻率檢查兩件事：黃金有沒有超過上限、自己的收入、支出或可接受虧損有沒有改變。", "依據：資產配置的再平衡原則，用來控制風險，不是為了提高報酬"],
 ];
 
@@ -1245,15 +1266,15 @@ function renderAboutFold(target) {
 }
 
 // 內容需與實際行為一致：Worker 不記錄對話內容；次數限制在 KV 以 IP 為鍵暫存約 11 分鐘；
-// 計畫只存在 localStorage；模型頁面標示 Zero data retention。
+// 一般儲存使用 localStorage；AI 功能另行傳送必要資料。
 function renderPrivacyFold() {
   const body = el("div", {});
   const list = el("ul", { className: "rule-list" });
   [
     "數字（分批試算、成本比較、下跌情境）由程式計算，AI 只負責理解你的話和用白話說明；本站不給買賣指令，是否購買由你自己決定。",
-    "金福企與「用一句話建立計畫」由 Cloudflare Workers AI 的 Gemma 模型產生，Cloudflare 標示此模型不保留輸入資料。本站不保存你的對話與輸入內容，對話只存在目前這個分頁，關掉就清除。",
+    "金福企與「用一句話建立計畫」由 Cloudflare Workers AI 的 Gemma 模型產生，輸入會傳至伺服器處理；本頁的對話顯示在分頁關閉後清除。",
     "為了限制使用次數，系統會以你的 IP 位址暫存一個計數器約 10 分鐘，之後自動刪除，不與其他資料結合。",
-    "購買計畫只存在你這台裝置的瀏覽器，不會上傳；按「清除重填」即可刪除。",
+    "一般儲存只留在此瀏覽器，可用「清除重填」刪除。AI 填寫或解讀會傳送按鈕旁說明的資料。",
     "每日 AI 推測分析由 Google Gemini 依本站的公開市場資料產生，可能有誤，請以原始資料為準。",
   ].forEach((text) => list.appendChild(el("li", { textContent: text })));
   body.appendChild(list);
@@ -1427,7 +1448,7 @@ function renderTarget(code) {
 // 「看懂再出手，計畫陪你走」：不是只提醒有風險，而是陪使用者寫下一份可變動的購買計畫：
 // 購買目的、投入邊界、行動條件、下跌情境、檢視時間。表單只建一次（不跟著每 15 秒重畫），
 // 跟價格有關的數字（觸發價、下跌時的價位）由 updatePlanOutputs() 跟著即時價更新。
-// 內容只存在這台裝置的瀏覽器（localStorage），不會上傳；存不了（無痕模式等）也照常可用。
+// 一般儲存只在瀏覽器；AI 功能另行傳送必要欄位。
 
 const PLAN_KEY = "goldCompass.plan.v1";
 const PLAN_CODES = ["TBBGOLD", "00635U", "00708L"];
@@ -1616,6 +1637,7 @@ function renderPlanAiBox() {
   row.appendChild(area);
   row.appendChild(button);
   box.appendChild(row);
+  box.appendChild(el("p", {className: "note", textContent: "按下後，上方文字會送交 Cloudflare Workers AI；請勿填寫姓名、帳號等個資。"}));
   if (PLAN_AI.message) {
     const msg = el("p", { className: "plan-ai-msg" + (PLAN_AI.tone === "warn" ? " warn" : ""), textContent: PLAN_AI.message });
     msg.setAttribute("role", "status");
@@ -1638,6 +1660,7 @@ function renderPlanReviewBox() {
   button.style.alignSelf = "flex-start";
   button.addEventListener("click", requestPlanReview);
   box.appendChild(button);
+  box.appendChild(el("p", {className: "note", textContent: "按下後，標的、用途、金額、扣款、加碼及回顧設定會送出，供 Cloudflare Workers AI 解讀；備註及自訂規則不會送出。"}));
   if (PLAN_REVIEW.text) {
     const out = el("p", { className: PLAN_REVIEW.tone === "warn" ? "plan-ai-msg warn" : "plan-review-text", textContent: PLAN_REVIEW.text });
     out.setAttribute("role", "status");
@@ -1645,6 +1668,12 @@ function renderPlanReviewBox() {
     if (PLAN_REVIEW.at) box.appendChild(el("p", { className: "note", textContent: "解讀時間 " + PLAN_REVIEW.at + "；計畫或行情變了可以按「重新解讀」。" }));
   }
   return box;
+}
+
+function reviewFields(plan) {
+  const allowed = ["code", "purpose", "horizon", "budget", "invested", "lossAmount", "monthly", "months",
+    "extraCash", "extraUsed", "lastExtraDate", "needMoney", "reviewEvery", "nextReview"];
+  return Object.fromEntries(allowed.map(field => [field, plan[field]]));
 }
 
 async function requestPlanReview() {
@@ -1655,7 +1684,7 @@ async function requestPlanReview() {
     const res = await fetch(SITE_DATA.assistant_url.replace(/\/chat$/, "/review"), {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ plan: PLAN }),
+      body: JSON.stringify({ plan: reviewFields(PLAN) }),
     });
     let data = null;
     try {
@@ -1908,7 +1937,7 @@ function renderPlan(planOverride) {
   actions.appendChild(copy);
   actions.appendChild(print);
   actions.appendChild(reset);
-  actions.appendChild(el("span", { className: "note", textContent: "內容只存在這台裝置的瀏覽器，不會上傳。僅供個人規劃參考，不構成投資建議。" }));
+  actions.appendChild(el("span", { className: "note", textContent: "一般儲存只留在此瀏覽器；AI 功能會傳送按鈕旁說明的資料。僅供規劃參考。" }));
   summary.appendChild(actions);
   body.appendChild(summary);
 
@@ -2001,14 +2030,17 @@ function updatePlanOutputs() {
       (isTbb
         ? "（以現價 " + fmtPrice(price, target) + unit + "計，公克數會隨金價變動）。"
         : "（以現價 " + fmtPrice(price, target) + unit + "約可買 " + Math.floor(amounts.each / price).toLocaleString("en-US") + " 股，股數會隨價格變動）。") +
-      (!cap ? "" : amounts.reached ? "⚠ 已扣到上限：回顧時決定要不要調整上限或停扣。" : (amounts.fromMonths && amounts.monthsToCap === amounts.months ? "" : "照這個金額，約 " + amounts.monthsToCap + " 個月會扣到上限，") + "扣到上限就回顧計畫。") +
+      (!cap ? "" : amounts.reached ? "⚠ 已到上限，請回顧計畫。" : amounts.belowMin ? "" :
+        amounts.monthsToCap != null ? amounts.monthsToCap + " 期到上限。" :
+        amounts.fullPeriods + " 期後還剩 " + money(amounts.remainder) + "；下一筆完整扣款會超過上限。" +
+          (isTbb && amounts.remainder < TBB_DCA_MIN ? "剩餘金額低於每次定期定額最低金額。" : "")) +
       (isTbb && amounts.belowMin ? "⚠ 低於台企銀定期定額最低 3,000 元。" : "") +
       (isTbb ? TBB_DCA_NOTE : "");
     if (amounts.extraCash) {
       text +=
         "另外預留加碼現金 " + money(amounts.extraCash) + "（還剩約 " + money(amounts.extraLeft) + "）：收盤跌破布林下緣時加碼一次 " + extraEachText(amounts) +
         (amounts.extraShort ? "（⚠ 預留加碼現金不足：每次不到 1 公克，照最低 1 公克加碼會超出預留金額，建議提高預留加碼現金）" : "") +
-        "，最多 3 次、兩次至少隔 10 個交易日；沒用到的現金就留著。";
+        "，最多 3 次、兩次至少隔 10 個已確認交易日（黃金存摺以牌價日期計）；沒用到的現金就留著。";
     } else {
       text += "沒有預留加碼現金：只照每月定期定額執行。";
     }
@@ -2270,12 +2302,60 @@ function initAssistant() {
   document.body.appendChild(panel);
 }
 
+function quoteLabelTime(quote) {
+  if (quote?.quote_date && quote.quote_time) {
+    return quote.quote_date.replace(/^(\d{4})(\d{2})(\d{2})$/, "$1-$2-$3") + " " + quote.quote_time;
+  }
+  return quote?.quote_time || "時間未提供";
+}
+
+function quoteStamp(quote) {
+  const label = quoteLabelTime(quote);
+  if (!/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}(:\d{2})?$/.test(label)) return NaN;
+  return Date.parse(label.replace(" ", "T") + "+08:00");
+}
+
+// 分鐘報價的時間戳 → 所屬的 COMEX 交易日：CME 交易日 D 從美東 D-1 18:00 到 D 17:00，
+// 所以「美東時間 + 7 小時」的日期就是交易日（例：台北 12/05 05:59 屬於 12/04 的盤）。
+function comexSessionDate(stamp) {
+  if (!Number.isFinite(stamp)) return null;
+  const parts = new Intl.DateTimeFormat("en-CA", { timeZone: "America/New_York", year: "numeric", month: "2-digit", day: "2-digit" })
+    .formatToParts(new Date(stamp + 7 * 3600 * 1000));
+  const get = (type) => parts.find((p) => p.type === type).value;
+  return get("year") + "-" + get("month") + "-" + get("day");
+}
+
+const latestOverlay = Object.create(null);
+
+function applyLiveQuote(target, quote) {
+  const time = quoteStamp(quote);
+  if (!target || !Number.isFinite(time) || !Number.isFinite(quote.close) || quote.close <= 0) return false;
+  // COMEX 一個交易日會跨到台北隔天清晨，要換算成交易日才能和日線比較（與 build_site.comex_session_date 同一套規則）。
+  const day = target.code === "GCF" ? comexSessionDate(time) : quoteLabelTime(quote).slice(0, 10);
+  if (!day || day < target.latest.trading_date) return false;
+  // 正式日線已經涵蓋的交易日，不再被同一盤的分鐘報價蓋回去。
+  // ETF：日線只在收盤後發布。COMEX：Yahoo 盤中也有當天那一根，要建站時已收盤（session_closed）才算正式日線。
+  if (["00635U", "00708L"].includes(target.code) && day === target.latest.trading_date && !target.latest.is_realtime) return false;
+  if (target.code === "GCF" && day === target.latest.trading_date && target.latest.session_closed) return false;
+  const current = quoteStamp(target.latest);
+  if (Number.isFinite(current) && time <= current) return false;
+  Object.assign(target.latest, {close: quote.close, quote_time: quote.quote_time, quote_date: quote.quote_date || null,
+    is_realtime: true, prev_close: Number.isFinite(quote.prev_close) && quote.prev_close > 0 ? quote.prev_close : null});
+  return true;
+}
+
 function refreshSiteData() {
   fetch("data/gold_site.json?ts=" + Date.now())
     .then((res) => (res.ok ? res.json() : null))
     .then((fresh) => {
-      if (!fresh) return;
+      if (!fresh?.targets || Date.parse(fresh.generated_at) < Date.parse(SITE_DATA.generated_at)) return;
+      for (const [code, target] of Object.entries(SITE_DATA.targets)) {
+        const old = target.latest;
+        if (old.is_realtime && Number.isFinite(quoteStamp(old)) &&
+            (!latestOverlay[code] || quoteStamp(old) > quoteStamp(latestOverlay[code]))) latestOverlay[code] = {...old};
+      }
       Object.assign(SITE_DATA, fresh);
+      for (const [code, quote] of Object.entries(latestOverlay)) applyLiveQuote(SITE_DATA.targets[code], quote);
       renderDisclaimer();
       renderTargetTabs();
       renderTarget(currentTargetCode || orderedCodes()[0]);
@@ -2292,7 +2372,17 @@ function fetchLiveQuotes() {
   if (!SITE_DATA.live_quotes_url) return fetchStatic();
   return fetch(SITE_DATA.live_quotes_url + "?ts=" + Date.now())
     .then((res) => (res.ok ? res.json() : null))
-    .then((fresh) => (fresh && fresh.quotes && Object.keys(fresh.quotes).length ? fresh : fetchStatic()))
+    .then(async (fresh) => {
+      if (!fresh?.quotes || !Object.keys(fresh.quotes).length) return fetchStatic();
+      if (["00635U", "00708L"].every(code => Number.isFinite(quoteStamp(fresh.quotes[code])))) return fresh;
+      const backup = await fetchStatic().catch(() => null);
+      const quotes = {...backup?.quotes};
+      for (const [code, quote] of Object.entries(fresh.quotes)) {
+        const a = quoteStamp(quote), b = quoteStamp(quotes[code]);
+        if (Number.isFinite(a) && (!Number.isFinite(b) || a >= b)) quotes[code] = quote;
+      }
+      return {...fresh, quotes};
+    })
     .catch(fetchStatic);
 }
 
@@ -2304,7 +2394,7 @@ function refreshLiveQuotes() {
       if (fresh.quotes) {
         Object.keys(fresh.quotes).forEach((code) => {
           const target = SITE_DATA.targets[code];
-          if (target) Object.assign(target.latest, fresh.quotes[code]);
+          if (applyLiveQuote(target, fresh.quotes[code])) latestOverlay[code] = fresh.quotes[code];
         });
       }
       // 就算這次沒有任何標的的報價值真的變，查核時間本身也是新的，
