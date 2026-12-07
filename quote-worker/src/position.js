@@ -13,9 +13,9 @@ export const RISK_REF = {
 // 定期定額是計畫主體：客戶自訂每月扣款金額，每月一定執行；扣到上限就回顧計畫。
 
 // 定期定額＋技術加碼（research/backtest_v4.py）：收盤跌破布林下緣時加碼，
-// 最多 3 次、兩次至少隔 10 個已確認交易日（黃金存摺以牌價日期計）；加碼用客戶另外預留的現金，沒用到就留著。
+// 次數不限、每次金額由客戶自訂（用到預留現金用完）；兩次至少隔 10 個已確認交易日（黃金存摺以牌價日期計）；加碼用客戶另外預留的現金，沒用到就留著。
 // 回測：比「同次數隨機加碼」好（勝率約 61%），但整體報酬與全部定期定額差不多。
-export const EXTRA_RULE = { tranches: 3, gapSessions: 10 };
+export const EXTRA_RULE = { gapSessions: 10 };
 
 // 加碼條件：最近收盤價低於布林通道下緣（只描述條件是否成立，不是買賣指令）。
 export function extraSignal(target, lastExtraDate, used = 0) {
@@ -27,7 +27,7 @@ export function extraSignal(target, lastExtraDate, used = 0) {
   const gapOk = lastExtraDate ? sessions.size >= EXTRA_RULE.gapSessions : used === 0;
   return { 收盤價: price, 布林下緣: Math.round(lower * 100) / 100, 跌破布林下緣: price < lower,
     ...(lastExtraDate ? {已確認交易日數: sessions.size} : {}),
-    加碼條件成立: price < lower && gapOk && used < EXTRA_RULE.tranches };
+    加碼條件成立: price < lower && gapOk };
 }
 
 const TRADABLE = ["TBBGOLD", "00635U", "00708L"];
@@ -52,7 +52,7 @@ function positive(value) {
   return Number.isFinite(n) && n > 0 ? n : null;
 }
 
-// args: { code, budget?（黃金上限）, lossAmount?（可接受虧損，元）, invested?, monthly?（每月扣款）, months?（定期定額月數）, extraCash?（預留加碼現金，元）, extraUsed? }
+// args: { code, budget?（黃金上限）, lossAmount?（可接受虧損，元）, invested?, monthly?（每月扣款）, months?（定期定額月數）, extraCash?（預留加碼現金，元）, extraEach?（每次加碼金額）, extraUsed? }
 export function calcPositionPlan(site, args) {
   const code = args?.code;
   const target = site?.targets?.[code];
@@ -85,8 +85,8 @@ export function calcPositionPlan(site, args) {
   result.上限全部投入時的最壞情境虧損 = { 一年最壞: round((cap * r.y1) / 100), 歷史最大跌幅: round((cap * r.max) / 100) };
 
   const extraCash = positive(args?.extraCash) ?? 0;
-  const extraUsed = Math.max(0, Math.min(EXTRA_RULE.tranches, Math.floor(Number(args?.extraUsed) || 0)));
-  const extraEach = extraCash / EXTRA_RULE.tranches;
+  const extraUsed = Math.max(0, Math.floor(Number(args?.extraUsed) || 0));
+  const extraEach = positive(args?.extraEach) ?? 0;
   // 定期定額：每月扣款由客戶自訂、固定不變；算「約幾個月會到上限」。沒填就不算。
   // 客戶可以填每月扣款或定期定額月數：只填月數時，每月扣款＝上限 ÷ 月數；兩個都填以每月扣款為準。
   const months = Math.floor(positive(args?.months) ?? 0);
@@ -121,22 +121,26 @@ export function calcPositionPlan(site, args) {
     result.定期定額 = "每月扣款金額未填";
   }
   if (extraCash > 0) {
-    // 加碼是額外的：用另外預留的現金，單筆下單（存摺整數公克、ETF 股數），附實際金額
-    const n = price > 0 ? Math.max(1, Math.floor(extraEach / price)) : null;
+    // 加碼是額外的：用另外預留的現金，每次金額客戶自訂、次數不限；單筆下單（存摺整數公克、ETF 股數），附實際金額
+    const n = price > 0 && extraEach > 0 ? Math.max(1, Math.floor(extraEach / price)) : null;
+    const actual = n === null ? extraEach : round(n * price);
+    const left = Math.max(0, extraCash - extraUsed * actual);
     result.加碼 = {
       預留加碼現金: extraCash,
-      ...(n === null
-        ? { 每次加碼約金額: round(extraEach) }
-        : code === "TBBGOLD"
-          ? { 每次加碼公克: n, 每次加碼實際金額: round(n * price) }
-          : { 每次加碼股數: n, 每次加碼實際金額: round(n * price) }),
-      ...(code === "TBBGOLD" && price > 0 && extraEach < price
-        ? { 預留加碼現金不足: `每次只分到約 ${round(extraEach)} 元，不到 1 公克；照最低 1 公克加碼會超出預留金額，建議提高預留加碼現金` }
+      ...(!extraEach
+        ? { 每次加碼金額: "未填" }
+        : n === null
+          ? { 每次加碼約金額: round(extraEach) }
+          : code === "TBBGOLD"
+            ? { 每次加碼公克: n, 每次加碼實際金額: actual }
+            : { 每次加碼股數: n, 每次加碼實際金額: actual }),
+      ...(code === "TBBGOLD" && price > 0 && extraEach > 0 && extraEach < price
+        ? { 每次加碼不足1公克: `設定的每次加碼約 ${round(extraEach)} 元，不到 1 公克；照最低 1 公克加碼會比設定的多` }
         : {}),
       已用次數: extraUsed,
-      最多次數: EXTRA_RULE.tranches,
-      還沒用的加碼現金: round(extraEach * (EXTRA_RULE.tranches - extraUsed)),
-      條件: "收盤價跌破布林通道下緣；兩次至少隔 10 個已確認交易日（黃金存摺以牌價日期計）；沒用到的現金就留著",
+      還沒用的加碼現金: round(left),
+      ...(actual > 0 ? { 還可以加碼約幾次: Math.floor((left + 1e-8) / actual) } : {}),
+      條件: "收盤價跌破布林通道下緣；次數不限，兩次至少隔 10 個已確認交易日（黃金存摺以牌價日期計）；沒用到的現金就留著",
       說明: "加碼是額外的單筆下單，不影響每月定期定額",
     };
     result.上限加加碼現金全部投入時的最壞情境虧損 = { 一年最壞: round(((cap + extraCash) * r.y1) / 100), 歷史最大跌幅: round(((cap + extraCash) * r.max) / 100) };

@@ -29,7 +29,7 @@ export function validatePlanReviewRequest(body) {
   plan.code = raw.code;
   if (typeof raw.nextReview === "string" && /^\d{4}-\d{2}-\d{2}$/.test(raw.nextReview)) plan.nextReview = raw.nextReview;
   const used = Number(raw.extraUsed);
-  if (Number.isInteger(used) && used >= 0 && used <= 3) plan.extraUsed = used;
+  if (Number.isInteger(used) && used >= 0 && used <= 1000) plan.extraUsed = used;
   return { ok: true, plan };
 }
 
@@ -66,6 +66,7 @@ export function computePlanFacts(site, plan, todayIso) {
       monthly: plan.monthly,
       months: plan.months,
       extraCash: plan.extraCash,
+      extraEach: plan.extraEach,
       extraUsed: plan.extraUsed,
       lastExtraDate: plan.lastExtraDate,
     });

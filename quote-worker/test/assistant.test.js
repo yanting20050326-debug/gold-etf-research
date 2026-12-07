@@ -363,11 +363,12 @@ test("buildSnapshot：帶上影響金價的因素（市場數字＋附日期與�
 
 
 
-test("calcPositionPlan：預留加碼現金每次不足 1 公克時照 1 公克算並提醒", () => {
-  const plan = calcPositionPlan(site(), { code: "TBBGOLD", budget: 30000, entry: "m12", extraCash: 6000 });
+test("calcPositionPlan：每次加碼金額不足 1 公克時照 1 公克算並提醒；沒填每次金額時註明", () => {
+  const plan = calcPositionPlan(site(), { code: "TBBGOLD", budget: 30000, extraCash: 6000, extraEach: 2000 });
   assert.equal(plan.加碼.每次加碼公克, 1);
   assert.equal(plan.加碼.每次加碼實際金額, 4131);
-  assert.match(plan.加碼.預留加碼現金不足, /2000 元/);
+  assert.match(plan.加碼.每次加碼不足1公克, /2000 元/);
+  assert.equal(calcPositionPlan(site(), { code: "TBBGOLD", budget: 30000, extraCash: 6000 }).加碼.每次加碼金額, "未填");
 });
 
 
@@ -391,14 +392,17 @@ test("calcPositionPlan：客戶自訂每月扣款，算約幾個月到上限；�
   assert.match(over.定期定額.狀態, /已扣到上限/);
 });
 
-test("calcPositionPlan：加碼用另外預留的現金；存摺加碼整數公克、ETF 股數，附實際金額", () => {
-  const plan = calcPositionPlan(site(), { code: "TBBGOLD", budget: 120000, monthly: 10000, extraCash: 36000, extraUsed: 1 });
+test("calcPositionPlan：加碼次數不限、每次金額客戶自訂；存摺整數公克、ETF 股數，附實際金額與還可加碼幾次", () => {
+  const plan = calcPositionPlan(site(), { code: "TBBGOLD", budget: 120000, monthly: 10000, extraCash: 36000, extraEach: 12000, extraUsed: 1 });
   assert.equal(plan.定期定額.每月固定扣款, 10000);
-  assert.equal(plan.加碼.每次加碼公克, 2);
+  assert.equal(plan.加碼.每次加碼公克, 2); // 12000 ÷ 4131
   assert.equal(plan.加碼.每次加碼實際金額, 8262);
-  assert.equal(plan.加碼.還沒用的加碼現金, 24000);
+  assert.equal(plan.加碼.還沒用的加碼現金, 27738); // 36000 − 1 × 8262
+  assert.equal(plan.加碼.還可以加碼約幾次, 3);
+  assert.equal(plan.加碼.最多次數, undefined);
+  assert.equal(calcPositionPlan(site(), { code: "TBBGOLD", budget: 120000, extraCash: 36000, extraEach: 12000, extraUsed: 5 }).加碼.還可以加碼約幾次, 0);
   assert.deepEqual(plan.上限加加碼現金全部投入時的最壞情境虧損, { 一年最壞: 45396, 歷史最大跌幅: 69264 });
-  assert.equal(calcPositionPlan(site(), { code: "00635U", budget: 120000, extraCash: 36000 }).加碼.每次加碼股數, 303);
+  assert.equal(calcPositionPlan(site(), { code: "00635U", budget: 120000, extraCash: 36000, extraEach: 12000 }).加碼.每次加碼股數, 303);
 });
 
 test("planToolRun：解析可接受虧損、上限、每月扣款與預留加碼現金", () => {
@@ -420,4 +424,11 @@ test("定期定額月數由客戶決定：只填月數時每月扣款＝上限 �
   assert.equal(two.args.months, 24);
   assert.equal(two.result.定期定額.每月固定扣款, 5000);
   assert.equal(planToolRun([{ role: "user", content: "上限 12 萬分 18 個月扣款" }], "TBBGOLD", site()).args.months, 18);
+});
+
+test("planToolRun：讀得出每次加碼金額", () => {
+  const run = planToolRun([{ role: "user", content: "上限 12 萬，每月扣 5000，另外留 5 萬跌的時候加碼，每次加碼 1 萬" }], "TBBGOLD", site());
+  assert.equal(run.args.extraCash, 50000);
+  assert.equal(run.args.extraEach, 10000);
+  assert.equal(run.result.加碼.每次加碼公克, 2);
 });

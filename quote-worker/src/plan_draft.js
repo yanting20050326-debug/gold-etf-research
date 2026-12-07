@@ -13,7 +13,7 @@ export const PLAN_ENUMS = {
   reviewEvery: ["month", "quarter", "half"],
 };
 
-const MONEY_MAX = { lossAmount: 100_000_000, budget: 100_000_000, invested: 100_000_000, extraCash: 100_000_000, monthly: 10_000_000, months: 600 };
+const MONEY_MAX = { lossAmount: 100_000_000, budget: 100_000_000, invested: 100_000_000, extraCash: 100_000_000, extraEach: 100_000_000, monthly: 10_000_000, months: 600 };
 const TEXT_MAX = { purposeNote: 60, customCondition: 60 };
 
 export function validatePlanDraftRequest(body) {
@@ -46,10 +46,11 @@ export function buildPlanDraftPrompt() {
 - needMoney：持有期間「提前」動用這筆錢的可能。no＝明說是閒錢、不會動用；maybe＝說可能會提前用到；yes＝說持有期間內（例如半年內）就會用到。目標到期時才要用的錢（例如五年後的教育基金）不算提前動用；沒明說就填 null。
 - reviewEvery：多久回顧一次。month＝每月；quarter＝每季、三個月；half＝半年。
 - extraCash：另外預留、下跌時才用來加碼的現金（新台幣元），例如「另外留 3 萬跌的時候加碼」→30000；沒說→null。
+- extraEach：每次加碼多少錢（新台幣元），例如「每次加碼 1 萬」→10000；沒說→null。
 - customCondition：使用者說的其他自訂規則，40 字內，例如「金價創新高時不追買」；已經放進其他欄位的內容不要重複寫；沒有就 null。
 
 輸出格式（鍵名固定，值可以是 null）：
-{"purpose":null,"horizon":null,"purposeNote":null,"code":null,"lossAmount":null,"budget":null,"maxLossPct":null,"invested":null,"monthly":null,"months":null,"extraCash":null,"needMoney":null,"reviewEvery":null,"customCondition":null}`;
+{"purpose":null,"horizon":null,"purposeNote":null,"code":null,"lossAmount":null,"budget":null,"maxLossPct":null,"invested":null,"monthly":null,"months":null,"extraCash":null,"extraEach":null,"needMoney":null,"reviewEvery":null,"customCondition":null}`;
 }
 
 function toNumber(value) {

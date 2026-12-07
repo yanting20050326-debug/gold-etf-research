@@ -162,7 +162,8 @@
   .news-factor { display: flex; gap: 8px; align-items: flex-start; font-size: 13.5px; line-height: 1.55; margin-top: 6px; }
   .news-factor b { white-space: nowrap; }
   .news-sources { font-size: 12.5px; margin-top: 8px; color: var(--text-soft); line-height: 1.7; }
-  .news-sources a { margin-right: 10px; }
+  .news-sources { display: flex; flex-wrap: wrap; gap: 2px 12px; overflow-wrap: anywhere; }
+  .news-sources a { max-width: 100%; overflow-wrap: anywhere; word-break: break-word; }
   .score-big { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
   .score-big .num { font-size: 36px; font-weight: 700; color: var(--brand); line-height: 1.1; }
   .score-big .num small { font-size: 15px; }
@@ -244,11 +245,14 @@
   .plan-warn { background: var(--brand-soft); color: var(--brand-dark); border-radius: 8px; padding: 8px 12px; font-size: 13px; line-height: 1.55; }
   .plan-table { width: 100%; border-collapse: collapse; font-size: 13.5px; }
   .plan-table th, .plan-table td { padding: 6px 8px; border-bottom: 1px solid var(--brand-soft); text-align: right; white-space: nowrap; }
-  .plan-table th:first-child, .plan-table td:first-child { text-align: left; white-space: normal; }
+  .plan-table th:first-child, .plan-table td:first-child { text-align: left; white-space: nowrap; }
+  .plan-table td small { display: block; font-size: 11.5px; font-weight: 400; color: var(--text-soft); white-space: normal; }
+  .plan-table tr.over td small { color: var(--brand-dark); }
   .plan-table th { font-size: 12px; color: var(--text-soft); font-weight: 400; }
   .plan-table tr.over td { color: var(--brand-dark); font-weight: 700; background: #fff1ea; }
   .plan-summary { margin-top: 14px; background: #fff; border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px; }
   .plan-summary h3 { font-size: 16px; margin: 0 0 8px; }
+  .plan-ai.in-summary { margin: 14px 0 0; border: 0; border-top: 1px dashed var(--line); border-radius: 0; padding: 12px 0 0; background: transparent; }
   .plan-summary pre { margin: 0; white-space: pre-wrap; word-break: break-word; font: inherit; font-size: 14px; line-height: 1.75; }
   .plan-actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 12px; align-items: center; }
   .plan-actions button { font: inherit; font-size: 14px; font-weight: 700; border-radius: 999px; padding: 7px 16px; cursor: pointer; border: 1px solid var(--brand); background: #fff; color: var(--brand-dark); }
@@ -271,7 +275,7 @@
     body * { visibility: hidden; }
     #plan-summary, #plan-summary * { visibility: visible; }
     #plan-summary { position: absolute; left: 0; top: 0; width: 100%; border: 0; }
-    #plan-summary .plan-actions { display: none; }
+    #plan-summary .plan-actions, #plan-summary .review-btn, #plan-summary .plan-ai .note { display: none; }
   }
 
   /* AI 小幫手（金福企） */
@@ -364,8 +368,9 @@ const RISK_REF = { source: "國際金價 2006～2026 年", spot: { y1: 29.1, max
 // 定期定額是計畫主體、每個月一定執行：每月固定扣款＝上限 ÷ 期數（不提供一次買進）。
 // 定期定額是計畫主體：客戶自訂每月扣款金額，每月一定執行；扣到上限就回顧計畫。
 // 加碼是額外的：用客戶另外預留的現金（research/backtest_v4.py 的條件），收盤跌破布林下緣時加碼，
-// 最多 3 次、兩次至少隔 10 個已確認交易日（黃金存摺以牌價日期計）；沒用到的現金就留著，不強迫投入。
-const EXTRA_RULE = { tranches: 3, gapSessions: 10 };
+// 次數不限、每次金額由客戶自訂，用到預留現金用完為止；兩次至少隔 10 個已確認交易日（黃金存摺以牌價日期計）；
+// 沒用到的現金就留著，不強迫投入。
+const EXTRA_RULE = { gapSessions: 10 };
 
 // 每月扣款由客戶自訂、固定不變；網站算「約幾個月會到上限」＝（上限 − 已投入）÷ 每月扣款。
 // 每次加碼＝預留加碼現金 ÷ 3，單筆下單：存摺換成整數公克（至少 1 公克）、ETF 換成股數。
@@ -375,14 +380,14 @@ function entryAmounts(plan, left, cap) {
   // 銀行按整數元扣款：由月數換算時無條件捨去到元，避免「顯示金額 × 期數」超過上限（例：20 萬 ÷ 63 期 → 3,174 元）。
   const each = planNum(plan.monthly) || (cap && months ? Math.floor(cap / months) : 0);
   if (!each) return null;
-  const used = Math.min(EXTRA_RULE.tranches, Math.max(0, parseInt(plan.extraUsed, 10) || 0));
+  const used = Math.max(0, parseInt(plan.extraUsed, 10) || 0);
   const extraCash = planNum(plan.extraCash);
-  const extraEach = extraCash / EXTRA_RULE.tranches;
+  const extraEach = extraCash ? planNum(plan.extraEach) : 0;
   const fullPeriods = Math.floor((left + 1e-8) / each);
   const remainder = Math.max(0, left - fullPeriods * each);
   const minimum = plan.code === "TBBGOLD" ? TBB_DCA_MIN : 0;
   const monthsToCap = cap && each >= minimum && remainder < 1e-8 ? fullPeriods : null;
-  const result = { each: each, months: months || null, fromMonths: !planNum(plan.monthly), monthsToCap, fullPeriods, remainder, reached: cap > 0 && left <= 0, extraCash: extraCash, extraEach: extraEach, extraLeft: extraEach * (EXTRA_RULE.tranches - used) };
+  const result = { each: each, months: months || null, fromMonths: !planNum(plan.monthly), monthsToCap, fullPeriods, remainder, reached: cap > 0 && left <= 0, extraCash: extraCash, extraEach: extraEach, used: used };
   // 台企銀黃金存摺（官網，2026-11-28 查證）：定期定額按金額扣款、每次至少 3,000 元，
   // 換算成含小數的公克數；單筆買進（手動加碼）必須是 1 公克的整數倍。
   const target = SITE_DATA.targets[plan.code];
@@ -400,6 +405,11 @@ function entryAmounts(plan, left, cap) {
     result.extraShares = Math.max(1, Math.floor(extraEach / price));
     result.extraGramAmount = result.extraShares * price;
   }
+  // 每次加碼的實際金額（整數公克或股數換算）；已用金額＝次數 × 每次實際金額，剩下的現金夠不夠再加碼一次。
+  const actualEach = result.extraGramAmount || extraEach;
+  result.extraActualEach = actualEach;
+  result.extraLeft = Math.max(0, extraCash - used * actualEach);
+  result.extraTimesLeft = actualEach > 0 ? Math.floor((result.extraLeft + 1e-8) / actualEach) : 0;
   return result;
 }
 
@@ -425,13 +435,13 @@ function extraStatus(plan) {
   if (!target || !b || !Number.isFinite(b.lower)) return null;
   const price = target.chart?.at(-1)?.close;
   if (!Number.isFinite(price)) return null;
-  const used = Math.min(EXTRA_RULE.tranches, Math.max(0, parseInt(plan.extraUsed, 10) || 0));
+  const used = Math.max(0, parseInt(plan.extraUsed, 10) || 0);
   const sessions = new Set((target.chart || []).filter(p => Number.isFinite(p.close) &&
     p.trading_date > plan.lastExtraDate).map(p => p.trading_date));
   const daysSince = plan.lastExtraDate ? sessions.size : null;
   const below = price < b.lower;
   const gapOk = daysSince === null ? used === 0 : daysSince >= EXTRA_RULE.gapSessions;
-  return { target: target, price: price, lower: b.lower, below: below, used: used, gapOk: gapOk, daysSince: daysSince, ready: below && gapOk && used < EXTRA_RULE.tranches };
+  return { target: target, price: price, lower: b.lower, below: below, used: used, gapOk: gapOk, daysSince: daysSince, ready: below && gapOk };
 }
 
 function riskFor(code) {
@@ -632,7 +642,7 @@ function entryText(plan, left, cap) {
 
 function renderExtraBox(plan, left, cap) {
   const a = entryAmounts(plan, left, cap);
-  if (!a || !a.extraCash) return null;
+  if (!a || !a.extraCash || !a.extraEach) return null;
   const st = extraStatus(plan);
   if (!st) return null;
   const box = el("div", { className: "extra-box" + (st.ready ? " on" : "") });
@@ -640,14 +650,14 @@ function renderExtraBox(plan, left, cap) {
   box.appendChild(
     el("p", {
       textContent:
-        SHORT_NAMES[plan.code] + " 最近確認價 " + fmtPrice(st.price, st.target) + "，布林下緣 " + fmtPrice(st.lower, st.target) + "。已加碼 " + st.used + "／" + EXTRA_RULE.tranches + " 次" +
-        (st.used >= EXTRA_RULE.tranches ? "，預留的加碼現金已用完。" : "，每次 " + extraEachText(a) + "。") +
-        (a.extraShort ? "⚠ 預留加碼現金不足：每次不到 1 公克，照最低 1 公克加碼會超出預留金額，建議提高預留加碼現金。" : "") +
+        SHORT_NAMES[plan.code] + " 最近確認價 " + fmtPrice(st.price, st.target) + "，布林下緣 " + fmtPrice(st.lower, st.target) + "。已加碼 " + st.used + " 次，預留現金還剩約 " + money(a.extraLeft) +
+        (a.extraTimesLeft < 1 ? "，不夠再加碼一次。" : "，每次 " + extraEachText(a) + "，還可以加碼約 " + a.extraTimesLeft + " 次。") +
+        (a.extraShort ? "⚠ 每次加碼金額不到 1 公克，照最低 1 公克加碼會比你設定的金額多。" : "") +
         (st.below && !st.gapOk ? st.daysSince === null ? "補填上次加碼日期後才能確認間隔。" : "距離上次加碼才 " + st.daysSince + " 個已確認交易日，依計畫要隔 10 個已確認交易日（黃金存摺以牌價日期計）。" : "") +
-        (st.ready ? "依你的計畫，這是可以加碼的時候；要不要做由你決定。" : ""),
+        (st.ready && a.extraTimesLeft >= 1 ? "依你的計畫，這是可以加碼的時候；要不要做由你決定。" : ""),
     })
   );
-  if (st.used < EXTRA_RULE.tranches) {
+  if (a.extraTimesLeft >= 1) {
     const btn = el("button", { type: "button", textContent: "我已照計畫加碼一次" });
     btn.addEventListener("click", () => {
       PLAN = PLAN || loadPlan();
@@ -1223,7 +1233,7 @@ function renderMacroCard() {
 const DISCIPLINE_V3 = [
   ["先決定黃金上限", "上限＝最多能接受的虧損 ÷ 黃金的歷史最壞跌幅（一年最壞約 29.1%、歷史最大跌幅約 44.4%）。兩個數字都列出，由你自己選。", "依據：部位控管原則；國際金價 2006～2026 年歷史數據"],
   ["每月定期定額是基本", "扣幾個月、每月扣多少由你自己決定；每月固定扣款、一定執行，不因漲跌暫停，扣到上限就回顧計畫。定期定額求穩，但不可能每次都買在相對低點。", "依據：分批投入的比較研究（例如 Vanguard 2012）"],
-  ["技術面到甜蜜點時加碼攤低成本", "以確認收盤價或牌價與布林下緣比較。最多 3 次、兩次至少隔 10 個已確認交易日（存摺以牌價日期計），沒用到的現金就留著。", "這是計畫條件，不代表此規則的投資成果。"],
+  ["技術面到甜蜜點時加碼攤低成本", "以確認收盤價或牌價與布林下緣比較。次數不限、每次加碼金額由你自訂，用到預留現金用完為止；兩次至少隔 10 個已確認交易日（存摺以牌價日期計），沒用到的現金就留著。", "這是計畫條件，不代表此規則的投資成果。"],
   ["定期檢視", "照計畫的回顧頻率檢查兩件事：黃金有沒有超過上限、自己的收入、支出或可接受虧損有沒有改變。", "依據：資產配置的再平衡原則，用來控制風險，不是為了提高報酬"],
 ];
 
@@ -1490,6 +1500,7 @@ function planDefaults() {
     monthly: "",
     months: "",
     extraCash: "",
+    extraEach: "",
     extraUsed: "0",
     lastExtraDate: "",
     conditions: { keepSchedule: true, overCap: true, lossLimit: true },
@@ -1651,13 +1662,14 @@ function renderPlanAiBox() {
 const PLAN_REVIEW = { busy: false, text: "", tone: "", at: "" };
 
 function renderPlanReviewBox() {
-  const box = el("div", { className: "plan-ai", style: "margin: 14px 0 0" });
-  const title = el("div", { className: "plan-ai-title", textContent: "你的計畫現在走到哪" });
+  const box = el("div", { className: "plan-ai in-summary" });
+  const title = el("div", { className: "plan-ai-title", textContent: "金福企解讀：你的計畫現在走到哪" });
   title.appendChild(el("small", { textContent: "依你的計畫與最新行情，數字由程式計算，金福企用白話說明" }));
   box.appendChild(title);
   const button = el("button", { type: "button", textContent: PLAN_REVIEW.busy ? "金福企解讀中…" : (PLAN_REVIEW.text ? "重新解讀" : "請金福企解讀我的計畫") });
   button.disabled = PLAN_REVIEW.busy;
   button.style.alignSelf = "flex-start";
+  button.className = "review-btn";
   button.addEventListener("click", requestPlanReview);
   box.appendChild(button);
   box.appendChild(el("p", {className: "note", textContent: "按下後，標的、用途、金額、扣款、加碼及回顧設定會送出，供 Cloudflare Workers AI 解讀；備註及自訂規則不會送出。"}));
@@ -1672,7 +1684,7 @@ function renderPlanReviewBox() {
 
 function reviewFields(plan) {
   const allowed = ["code", "purpose", "horizon", "budget", "invested", "lossAmount", "monthly", "months",
-    "extraCash", "extraUsed", "lastExtraDate", "needMoney", "reviewEvery", "nextReview"];
+    "extraCash", "extraEach", "extraUsed", "lastExtraDate", "needMoney", "reviewEvery", "nextReview"];
   return Object.fromEntries(allowed.map(field => [field, plan[field]]));
 }
 
@@ -1856,9 +1868,10 @@ function renderPlan(planOverride) {
   r3.appendChild(planField("每月扣款金額（元）", planNumber("monthly", "選填，不填就用上限 ÷ 月數", "1000"), "台企銀黃金存摺每次至少 3,000 元"));
   const extraInput = planNumber("extraCash", "選填，例如 30000");
   extraInput.addEventListener("change", () => renderPlan(PLAN));
-  r3.appendChild(planField("預留加碼現金（元）", extraInput, "下跌時才用，分 3 次"));
+  r3.appendChild(planField("預留加碼現金（元）", extraInput, "下跌時才用，次數不限"));
   if (planNum(PLAN.extraCash)) {
-    r3.appendChild(planField("已加碼幾次", planSelect([["0", "0 次"], ["1", "1 次"], ["2", "2 次"], ["3", "3 次（用完）"]], "extraUsed")));
+    r3.appendChild(planField("每次加碼金額（元）", planNumber("extraEach", "例如 10000"), "存摺會換成整數公克，至少 1 公克"));
+    r3.appendChild(planField("已加碼幾次", planNumber("extraUsed", "0", "1")));
   }
   s3.appendChild(r3);
   PLAN_UI.entryOut = el("div", { className: "plan-out" });
@@ -1911,13 +1924,14 @@ function renderPlan(planOverride) {
   grid.appendChild(s5);
 
   body.appendChild(grid);
-  if (planDraftUrl()) body.appendChild(renderPlanReviewBox());
 
   // 計畫摘要：可複製、可列印成 PDF
   const summary = el("div", { className: "plan-summary", id: "plan-summary" });
   summary.appendChild(el("h3", { textContent: "我的黃金購買計畫" }));
   PLAN_UI.summaryText = el("pre", {});
   summary.appendChild(PLAN_UI.summaryText);
+  // 金福企解讀併在計畫下面：同一張卡片，複製與列印也一起帶走
+  if (planDraftUrl()) summary.appendChild(renderPlanReviewBox());
   const actions = el("div", { className: "plan-actions" });
   const copy = el("button", { type: "button", className: "primary", textContent: "複製計畫文字" });
   copy.addEventListener("click", () => copyPlanText(copy));
@@ -1946,7 +1960,10 @@ function renderPlan(planOverride) {
 }
 
 function copyPlanText(button) {
-  const text = PLAN_UI.summaryText.textContent;
+  const review = PLAN_REVIEW.text && PLAN_REVIEW.tone !== "warn"
+    ? "\n\n金福企解讀" + (PLAN_REVIEW.at ? "（" + PLAN_REVIEW.at + "）" : "") + "：\n" + PLAN_REVIEW.text.replace(/^你的計畫現在走到哪\s*/, "")
+    : "";
+  const text = PLAN_UI.summaryText.textContent + review;
   const done = () => {
     button.textContent = "已複製";
     setTimeout(() => (button.textContent = "複製計畫文字"), 1600);
@@ -2038,9 +2055,12 @@ function updatePlanOutputs() {
       (isTbb ? TBB_DCA_NOTE : "");
     if (amounts.extraCash) {
       text +=
-        "另外預留加碼現金 " + money(amounts.extraCash) + "（還剩約 " + money(amounts.extraLeft) + "）：收盤跌破布林下緣時加碼一次 " + extraEachText(amounts) +
-        (amounts.extraShort ? "（⚠ 預留加碼現金不足：每次不到 1 公克，照最低 1 公克加碼會超出預留金額，建議提高預留加碼現金）" : "") +
-        "，最多 3 次、兩次至少隔 10 個已確認交易日（黃金存摺以牌價日期計）；沒用到的現金就留著。";
+        "另外預留加碼現金 " + money(amounts.extraCash) + "（還剩約 " + money(amounts.extraLeft) + "）" +
+        (amounts.extraEach
+          ? "：收盤跌破布林下緣時加碼一次 " + extraEachText(amounts) + "，還可以加碼約 " + amounts.extraTimesLeft + " 次" +
+            (amounts.extraShort ? "（⚠ 每次加碼金額不到 1 公克，照最低 1 公克加碼會比設定的多）" : "")
+          : "：請填每次加碼金額") +
+        "；次數不限，兩次至少隔 10 個已確認交易日（黃金存摺以牌價日期計），沒用到的現金就留著。";
     } else {
       text += "沒有預留加碼現金：只照每月定期定額執行。";
     }
@@ -2060,7 +2080,10 @@ function updatePlanOutputs() {
     const lossHere = (base * d[0]) / 100;
     const over = loss && cap && lossHere > loss;
     const row = el("tr", { className: over ? "over" : "" });
-    row.appendChild(el("td", { textContent: "跌 " + d[0] + "%" + d[1] + (over ? "（超過可接受）" : "") }));
+    const label = el("td", { textContent: "跌 " + d[0] + "%" });
+    const note = [d[1].replace(/[（）]/g, ""), over ? "超過可接受" : ""].filter(Boolean).join("・");
+    if (note) label.appendChild(el("small", { textContent: note }));
+    row.appendChild(label);
     row.appendChild(el("td", { textContent: fmtPrice(price * (1 - d[0] / 100), target) + unit }));
     row.appendChild(el("td", { textContent: money(lossHere) }));
     table.appendChild(row);
