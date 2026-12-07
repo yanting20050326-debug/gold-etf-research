@@ -233,8 +233,9 @@
   .plan-step h3 .no { display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px; border-radius: 999px; background: var(--brand); color: #fff; font-size: 13px; }
   .plan-step .lead { font-size: 13px; color: var(--text-soft); margin-top: -4px; }
   .plan-field { display: flex; flex-direction: column; gap: 4px; font-size: 13.5px; font-weight: 700; }
-  .plan-field small { font-weight: 400; color: var(--text-soft); font-size: 12px; }
-  .plan-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 10px; }
+  .plan-field small { font-weight: 400; color: var(--text-soft); font-size: 12px; line-height: 1.45; }
+  .plan-field > input, .plan-field > select { margin-top: auto; }
+  .plan-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px 14px; align-items: stretch; }
   .plan input[type="number"], .plan input[type="date"], .plan input[type="text"], .plan select { font: inherit; font-size: 14px; font-weight: 400; border: 1px solid var(--line); border-radius: 8px; padding: 7px 10px; background: #fff; color: var(--text); width: 100%; min-width: 0; }
   .plan input:focus-visible, .plan select:focus-visible, .plan button:focus-visible { outline: 3px solid var(--yellow); outline-offset: 1px; }
   .plan-checks { display: flex; flex-direction: column; gap: 6px; }
@@ -1869,13 +1870,13 @@ function renderPlan(planOverride) {
   // 3. 進場方式
   const s3 = planStep(3, "定期定額與加碼", "每月定期定額一定執行；加碼是額外的，用你另外預留的現金。");
   const r3 = el("div", { className: "plan-row" });
-  r3.appendChild(planField("定期定額月數", planNumber("months", "例如 24", "1"), "自己決定要扣幾個月"));
-  r3.appendChild(planField("每月扣款金額（元）", planNumber("monthly", "選填，不填就用上限 ÷ 月數", "1000"), "台企銀黃金存摺每次至少 3,000 元"));
+  r3.appendChild(planField("定期定額月數", planNumber("months", "例如 24", "1"), "自己決定扣幾個月"));
+  r3.appendChild(planField("每月扣款金額（元）", planNumber("monthly", "例如 5000", "1000"), "存摺每月至少 3,000 元"));
   const extraInput = planNumber("extraCash", "選填，例如 30000");
   extraInput.addEventListener("change", () => renderPlan(PLAN));
   r3.appendChild(planField("預留加碼現金（元）", extraInput, "下跌時才用，次數不限"));
   if (planNum(PLAN.extraCash)) {
-    r3.appendChild(planField("每次加碼金額（元）", planNumber("extraEach", "例如 10000"), "存摺會換成整數公克，至少 1 公克"));
+    r3.appendChild(planField("每次加碼金額（元）", planNumber("extraEach", "例如 10000"), "存摺以整數公克買，至少 1 公克"));
     r3.appendChild(planField("已加碼幾次", planNumber("extraUsed", "0", "1")));
   }
   s3.appendChild(r3);
