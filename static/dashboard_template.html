@@ -248,7 +248,11 @@
   .plan-table th:first-child, .plan-table td:first-child { text-align: left; white-space: nowrap; }
   .plan-table td small { display: block; font-size: 11.5px; font-weight: 400; color: var(--text-soft); white-space: normal; }
   .plan-table tr.over td small { color: var(--brand-dark); }
-  .plan-table th { font-size: 12px; color: var(--text-soft); font-weight: 400; }
+  .plan-table th { font-size: 12px; color: var(--text-soft); font-weight: 400; white-space: normal; }
+  /* 卡片很窄（三欄版面）時也不超出：固定欄寬，金額欄可縮，第一欄的備註換行 */
+  .plan-table { table-layout: fixed; }
+  .plan-table th:first-child, .plan-table td:first-child { width: 38%; }
+  .plan-table td { overflow-wrap: anywhere; }
   .plan-table tr.over td { color: var(--brand-dark); font-weight: 700; background: #fff1ea; }
   .plan-summary { margin-top: 14px; background: #fff; border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px; }
   .plan-summary h3 { font-size: 16px; margin: 0 0 8px; }
@@ -2074,7 +2078,7 @@ function updatePlanOutputs() {
   const table = PLAN_UI.dropTable;
   table.innerHTML = "";
   const head = el("tr", {});
-  ["價格下跌", "價格約", cap ? (extraAll ? "上限＋加碼現金全部投入可能虧損" : "上限全部投入可能虧損") : "每 10 萬元可能虧損"].forEach((text) => head.appendChild(el("th", { textContent: text })));
+  ["價格下跌", "價格約", cap ? "可能虧損" : "每 10 萬元虧損"].forEach((text) => head.appendChild(el("th", { textContent: text })));
   table.appendChild(head);
   planDrops(PLAN.code).forEach((d) => {
     const lossHere = (base * d[0]) / 100;
@@ -2436,7 +2440,15 @@ renderModeBar();
 renderTarget(currentTargetCode);
 renderPlan();
 // 從封面「建立我的購買計畫」連過來（dashboard.html#plan）：計畫區是 JS 產生的，瀏覽器自己捲不到，手動捲過去。
-if (location.hash === "#plan") document.getElementById("plan").scrollIntoView();
+// 打開網址一律從頁面頂端開始（不沿用瀏覽器記住的捲動位置）；只有從封面「建立我的購買計畫」點進來時才捲到計畫區。
+if ("scrollRestoration" in history) history.scrollRestoration = "manual";
+const fromCoverPlanButton = location.hash === "#plan" && /\/gold-research-site\/(index\.html)?$|localhost:\d+\/(index\.html)?$/.test(document.referrer || "");
+if (fromCoverPlanButton) {
+  document.getElementById("plan").scrollIntoView();
+} else {
+  if (location.hash) history.replaceState(null, "", location.pathname + location.search);
+  window.scrollTo(0, 0);
+}
 initAssistant();
 markPageUpdatedNow();
 if (SITE_DATA.auto_refresh_seconds) {
