@@ -204,7 +204,8 @@
   .mode-switch button { font: inherit; font-size: 13.5px; font-weight: 700; border: 0; background: #fff; color: var(--brand-dark); padding: 5px 16px; cursor: pointer; }
   .mode-switch button[aria-pressed="true"] { background: var(--brand); color: #fff; }
   .mode-switch button:focus-visible, .novice-actions button:focus-visible, .novice-actions a:focus-visible { outline: 3px solid var(--yellow); outline-offset: 2px; }
-  .novice { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); gap: 14px; }
+  .novice { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); gap: 14px; align-items: start; }
+  .novice > :first-child { grid-row: 1 / span 2; }
   .novice-lead { font-size: 19px; line-height: 1.7; }
   .novice-lead b { color: var(--brand-dark); }
   .novice-facts { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin-top: 12px; }
@@ -213,7 +214,7 @@
   .novice-actions a, .novice-actions button { font: inherit; font-size: 15px; font-weight: 700; border-radius: 999px; padding: 9px 18px; cursor: pointer; text-decoration: none; border: 2px solid var(--brand); }
   .novice-actions a { background: var(--brand); color: #fff; }
   .novice-actions button { background: #fff; color: var(--brand-dark); }
-  @media (max-width: 1020px) { .novice { grid-template-columns: 1fr; } }
+  @media (max-width: 1020px) { .novice { grid-template-columns: 1fr; } .novice > :first-child { grid-row: auto; } }
   @media (max-width: 620px) { .novice-lead { font-size: 17px; } .novice-facts { grid-template-columns: 1fr; } }
   .bt-switch { display: inline-flex; border: 1px solid var(--line); border-radius: 999px; overflow: hidden; margin: 6px 0 10px; }
   .bt-switch button { font: inherit; font-size: 13px; border: 0; background: #fff; padding: 4px 14px; cursor: pointer; }
@@ -1034,7 +1035,7 @@ function renderIndicatorSection(target) {
 
 // ---- 下排：綜合分數、AI、美元 ----------------------------------------
 
-function renderTechnicalScore(target) {
+function renderTechnicalScore(target, simple) {
   const ts = target.indicators.technical_score;
   const card = el("div", { className: "panel" });
   card.appendChild(el("h2", { textContent: "綜合冷熱分數" }));
@@ -1058,6 +1059,12 @@ function renderTechnicalScore(target) {
       1 - ts.composite / 100
     )
   );
+  if (simple) {
+    // 新手版：只看分數和區間，各項指標分數留給進階分析。
+    card.appendChild(el("p", { className: "note", style: "margin-top:8px",
+      textContent: "分數越高＝價格越在低檔（偏冷），越低＝越在高檔（偏熱）。達 65 分（偏冷）是購買計畫裡的加碼條件。想看 RSI、布林等各項分數，切到「進階分析」。僅供研究參考，不是進出場訊號。" }));
+    return card;
+  }
   const chips = el("div", { className: "score-chips" });
   Object.keys(ts.scores).forEach((key) => {
     chips.appendChild(el("span", { className: "chip", textContent: (SCORE_ITEM_LABELS[key] || key) + " " + fmt(ts.scores[key], 0) }));
@@ -1348,7 +1355,7 @@ function renderModeBar() {
     sw.appendChild(b);
   });
   bar.appendChild(sw);
-  bar.appendChild(el("span", { className: "note", textContent: viewMode === "novice" ? "只看重點；想看六個技術指標、影響金價的因素，切到「進階分析」。" : "完整分析：六個技術指標、冷熱分數、影響金價的因素。" }));
+  bar.appendChild(el("span", { className: "note", textContent: viewMode === "novice" ? "只看重點；想看各項技術指標、影響金價的因素，切到「進階分析」。" : "完整分析：六個技術指標、冷熱分數、影響金價的因素。" }));
 }
 
 const PRICE_UNIT = { TBBGOLD: "元／公克", GCF: "美元／盎司" };
@@ -1418,6 +1425,7 @@ function renderNoviceView(target) {
   card.appendChild(el("p", { className: "note", style: "margin-top:10px", textContent: "以上由程式依最新資料產生，是研究參考，不是買賣建議；要不要買由你決定。" }));
   wrap.appendChild(card);
   wrap.appendChild(renderChartCard(target));
+  wrap.appendChild(renderTechnicalScore(target, true));
   return wrap;
 }
 
@@ -2362,6 +2370,7 @@ function applyLiveQuote(target, quote) {
   // COMEX 一個交易日會跨到台北隔天清晨，要換算成交易日才能和日線比較（與 build_site.comex_session_date 同一套規則）。
   const day = target.code === "GCF" ? comexSessionDate(time) : quoteLabelTime(quote).slice(0, 10);
   if (!day || day < target.latest.trading_date) return false;
+  if (target.code === "TBBGOLD") return applyTbbQuote(target, quote, day, time);
   // 正式日線已經涵蓋的交易日，不再被同一盤的分鐘報價蓋回去。
   // ETF：日線只在收盤後發布。COMEX：Yahoo 盤中也有當天那一根，要建站時已收盤（session_closed）才算正式日線。
   if (["00635U", "00708L"].includes(target.code) && day === target.latest.trading_date && !target.latest.is_realtime) return false;
@@ -2370,6 +2379,20 @@ function applyLiveQuote(target, quote) {
   if (Number.isFinite(current) && time <= current) return false;
   Object.assign(target.latest, {close: quote.close, quote_time: quote.quote_time, quote_date: quote.quote_date || null,
     is_realtime: true, prev_close: Number.isFinite(quote.prev_close) && quote.prev_close > 0 ? quote.prev_close : null});
+  return true;
+}
+
+// 台企銀牌價由 Worker 直接向銀行抓（不必等 GitHub 建站）。銀行一天掛牌數次，
+// 只接受比畫面上掛牌時間更新的牌價；換日時，原本的牌價變成「前一個交易日」用來算漲跌。
+function applyTbbQuote(target, quote, day, time) {
+  if (!(quote.buy > 0) || quote.buy > quote.close) return false;
+  const listed = target.passbook_quote?.listed_at;
+  const shown = /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/.test(listed || "") ? Date.parse(listed.replace(" ", "T") + "+08:00") : NaN;
+  if (Number.isFinite(shown) && time <= shown) return false;
+  const prev = day > target.latest.trading_date ? target.latest.close : target.latest.prev_close;
+  Object.assign(target.latest, { trading_date: day, close: quote.close, quote_time: quote.quote_time, quote_date: quote.quote_date,
+    is_realtime: true, prev_close: Number.isFinite(prev) && prev > 0 ? prev : null });
+  target.passbook_quote = { sell: quote.close, buy: quote.buy, spread: quote.close - quote.buy, listed_at: day + " " + quote.quote_time };
   return true;
 }
 

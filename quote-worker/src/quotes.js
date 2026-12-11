@@ -4,6 +4,7 @@
 
 export const TWSE_CODES = ["00635U", "00708L"];
 export const INTL_GOLD_CODE = "GCF";
+export const TBB_GOLD_CODE = "TBBGOLD";
 
 const TAIPEI_OFFSET_MS = 8 * 60 * 60 * 1000; // 台北固定 UTC+8、沒有日光節約
 
@@ -114,8 +115,44 @@ export function parseYahooChart(payload) {
   return null;
 }
 
-export function buildPayload(twseQuotes, intlGold, now) {
+// 台企銀黃金存摺當日牌價頁（ebank.tbb.com.tw 公開頁，不需登入）→ {close: 本行賣出價, buy, quote_date, quote_time}。
+// 一對一移植 src/gold_research/fetch_tbb_gold.py 的 parse_current_quote：
+// 假日（REC 為空、SIZE 0）回 null；頁面結構不對就丟錯，不把錯位的數字當牌價。
+// 注意欄位名稱：BPRICE＝本行賣出（你買進，較高），SPRICE＝本行買進（你賣出）。
+export function parseTbbDayPage(html) {
+  const match = /var data = (\{.*?\});\s*var holiday_flag/s.exec(html || "");
+  if (!match) throw new Error("TBB day page: embedded data not found");
+  const payload = JSON.parse(match[1]);
+  if (!payload?.data || typeof payload.data !== "object" || !("REC" in payload.data)) {
+    throw new Error("TBB day page: data.REC missing");
+  }
+  const rec = payload.data.REC;
+  if (!rec || Object.keys(rec).length === 0 || payload.data.SIZE === 0) return null;
+  const records = rec.data;
+  if (!Array.isArray(records)) throw new Error("TBB day page: REC.data missing");
+  if (records.length === 0) return null;
+  const r = records[0];
+  const toPrice = (v) => Number(String(v ?? "").replace(/,/g, "").trim());
+  const sell = toPrice(r.BPRICE);
+  const buy = toPrice(r.SPRICE);
+  const d = String(r.LASTDATE ?? "");
+  const t = String(r.LASTTIME ?? "");
+  if (!(sell > 0) || !(buy > 0) || !/^\d{8}$/.test(d) || !/^\d{6}$/.test(t)) {
+    throw new Error("TBB day page: fields not parseable");
+  }
+  if (buy > sell) throw new Error("TBB day page: buy above sell, refusing");
+  return {
+    close: sell,
+    buy: buy,
+    quote_date: d,
+    quote_time: `${t.slice(0, 2)}:${t.slice(2, 4)}:${t.slice(4, 6)}`,
+    is_realtime: true,
+  };
+}
+
+export function buildPayload(twseQuotes, intlGold, now, tbbGold = null) {
   const quotes = { ...twseQuotes };
   if (intlGold) quotes[INTL_GOLD_CODE] = intlGold;
+  if (tbbGold) quotes[TBB_GOLD_CODE] = tbbGold;
   return { generated_at: now.toISOString(), quotes };
 }

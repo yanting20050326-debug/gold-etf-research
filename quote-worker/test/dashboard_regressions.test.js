@@ -104,3 +104,19 @@ test("COMEX: an official daily close is not overwritten by older minute quotes f
      comexSessionDate(quoteStamp({quote_time:"2026-07-03 04:59"}))].join(",")
   `), "false/4200,false/4200,true/4210,true/4170,false/4170,2026-07-02");
 });
+
+test("TBB passbook: Worker quote replaces the built price only when listed later; a new day keeps yesterday as the reference", () => {
+  const run = sandbox();
+  assert.equal(run(`
+    const built = () => ({code:"TBBGOLD", latest:{trading_date:"2026-12-11", close:3928, prev_close:4035, is_realtime:false, quote_time:null},
+      passbook_quote:{sell:3928, buy:3884, spread:44, listed_at:"2026-12-11 09:05:00"}});
+    const t = built();
+    const later = applyTbbQuote(t, {close:3907, buy:3863, quote_date:"20261211", quote_time:"10:20:09"}, "2026-12-11", quoteStamp({quote_date:"20261211", quote_time:"10:20:09"}));
+    const sameDay = [t.latest.close, t.latest.prev_close, t.passbook_quote.buy, t.passbook_quote.listed_at].join("|");
+    const older = applyLiveQuote(t, {close:3950, buy:3900, quote_date:"20261211", quote_time:"09:00:00"});
+    const swapped = applyLiveQuote(built(), {close:3900, buy:3950, quote_date:"20261211", quote_time:"11:00:00"});
+    const n = built();
+    const nextDay = applyLiveQuote(n, {close:3990, buy:3945, quote_date:"20261214", quote_time:"09:01:00"});
+    [later, sameDay, older, swapped, nextDay, n.latest.trading_date, n.latest.prev_close].join(",")
+  `), "true,3907|4035|3863|2026-12-11 10:20:09,false,false,true,2026-12-14,3928");
+});
