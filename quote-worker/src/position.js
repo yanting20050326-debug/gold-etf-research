@@ -87,9 +87,23 @@ export function calcPositionPlan(site, args) {
   if (invested > cap) result.超過上限 = round(invested - cap);
   result.上限全部投入時的最壞情境虧損 = { 一年最壞: round((cap * r.y1) / 100), 歷史最大跌幅: round((cap * r.max) / 100) };
 
-  const rawExtra = positive(args?.extraCash) ?? 0;
+  // 定期定額月數要落在預計持有期間內（與網頁同一套範圍）；超出就不拿來換算。
+  const range = HORIZON_MONTHS[args?.horizon] ?? [1, 600];
+  const rawMonths = Math.floor(positive(args?.months) ?? 0);
+  const months = rawMonths && (rawMonths < range[0] || rawMonths > range[1]) ? 0 : rawMonths;
+  if (rawMonths && !months) result.定期定額月數檢查 = `預計持有期間的定期定額月數要在 ${range[0]}～${range[1]} 個月之間，目前填 ${rawMonths} 個月`;
+  // 先定定期定額：月數與每月扣款都有時，預留加碼現金＝上限 − 每月扣款 × 月數（與網頁一致，忽略另外傳來的加碼現金）。
+  const givenMonthly = positive(args?.monthly);
+  const dcaTotal = givenMonthly && months ? givenMonthly * months : null;
+  let rawExtra = positive(args?.extraCash) ?? 0;
+  if (dcaTotal !== null) {
+    rawExtra = Math.max(0, cap - dcaTotal);
+    if (dcaTotal > cap + 1e-8) {
+      result.上限檢查_扣款總額 = `每月扣款 × 月數 ＝ ${round(dcaTotal)} 元，超過黃金上限 ${cap} 元，沒有錢可以預留加碼`;
+    }
+  }
   const extraCash = Math.min(rawExtra, cap);
-  if (rawExtra >= cap) result.加碼現金檢查 = "預留加碼現金不小於黃金上限，沒有錢可以定期定額；上限已包含加碼現金，請調低加碼現金";
+  if (dcaTotal === null && rawExtra > 0 && rawExtra >= cap) result.加碼現金檢查 = "預留加碼現金不小於黃金上限，沒有錢可以定期定額；上限已包含加碼現金，請調低加碼現金";
   const dcaCap = Math.max(0, cap - extraCash);
   const extraUsed = Math.max(0, Math.floor(Number(args?.extraUsed) || 0));
   const extraEach = positive(args?.extraEach) ?? 0;
@@ -97,15 +111,7 @@ export function calcPositionPlan(site, args) {
   const extraActual = extraN === null ? extraEach : round(extraN * price);
   const extraSpent = extraCash > 0 ? extraUsed * extraActual : 0;
   // 定期定額：每月扣款由客戶自訂、固定不變；算「約幾個月會到上限」。沒填就不算。
-  // 客戶可以填每月扣款或定期定額月數：只填月數時，每月扣款＝上限 ÷ 月數；兩個都填以每月扣款為準。
-  // 定期定額月數要落在預計持有期間內（與網頁同一套範圍）；超出就不拿來換算。
-  const range = HORIZON_MONTHS[args?.horizon] ?? [1, 600];
-  const rawMonths = Math.floor(positive(args?.months) ?? 0);
-  const months = rawMonths && (rawMonths < range[0] || rawMonths > range[1]) ? 0 : rawMonths;
-  if (rawMonths && !months) result.定期定額月數檢查 = `預計持有期間的定期定額月數要在 ${range[0]}～${range[1]} 個月之間，目前填 ${rawMonths} 個月`;
-  if (positive(args?.monthly) && months && positive(args.monthly) * months + extraCash > cap + 1e-8) {
-    result.上限檢查_扣款加加碼 = `每月扣款 × 月數 ＋ 預留加碼現金 ＝ ${round(positive(args.monthly) * months + extraCash)} 元，超過黃金上限 ${cap} 元`;
-  }
+  // 只填月數時，每月扣款＝定期定額額度 ÷ 月數（聊天時使用者可能只說要扣幾個月）。
   // 銀行按整數元扣款：由月數換算時無條件捨去到元，避免「顯示金額 × 期數」超過上限（例：20 萬 ÷ 63 期 → 3,174 元）。
   const monthly = positive(args?.monthly) ?? (months && dcaCap ? Math.floor(dcaCap / months) : null);
   if (monthly) {

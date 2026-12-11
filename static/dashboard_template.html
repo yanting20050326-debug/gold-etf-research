@@ -168,6 +168,7 @@
   .score-big .num { font-size: 36px; font-weight: 700; color: var(--brand); line-height: 1.1; }
   .score-big .num small { font-size: 15px; }
   .score-chips { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 8px; }
+  .plan-derived { background: var(--cream-2); font-weight: 700; color: var(--text); }
   .score-rows { display: flex; flex-direction: column; gap: 10px; margin-top: 14px; }
   .score-row { display: grid; grid-template-columns: 52px 1fr 34px; grid-template-rows: auto auto; column-gap: 10px; align-items: center; }
   .score-row .score-name { font-size: 13px; font-weight: 700; }
@@ -403,7 +404,7 @@ const EXTRA_RULE = { gapSessions: 10, coldScore: 65 };
 
 // 每月扣款由客戶自訂、固定不變；網站算「約幾期扣完定期定額額度」＝（定期定額額度 − 定期定額已扣）÷ 每月扣款。
 // 加碼每次金額客戶自訂，單筆下單：存摺換成整數公克（至少 1 公克）、ETF 換成股數。
-// 客戶可以填「每月扣款」或「定期定額月數」：只填月數時，每月扣款＝定期定額額度 ÷ 月數；兩個都填以每月扣款為準。
+// 客戶先填「定期定額月數」和「每月扣款」，預留加碼現金＝上限 − 每月扣款 × 月數（derivedReserve）。
 // 「目前已投入」包含加碼：定期定額已扣＝已投入 − 已加碼金額（加碼次數 × 每次實際金額）。
 // 定期定額月數要落在預計持有期間內（1～3 年＝12～36 個月）；超出範圍就不拿來換算。
 const HORIZON_MONTHS = { lt1: [1, 12], "1to3": [12, 36], "3to5": [36, 60], gt5: [60, 600] };
@@ -416,17 +417,27 @@ function monthsOk(plan) {
   return !m || (m >= lo && m <= hi);
 }
 
+// 先定定期定額：定期定額總額＝每月扣款 × 月數；預留加碼現金＝黃金上限 − 定期定額總額（自動計算，不另外填）。
+// 月數或每月扣款沒填、月數不在持有期間範圍內時無法計算，回傳 null。
+function derivedReserve(plan, cap) {
+  const m = monthsOk(plan) ? Math.floor(planNum(plan.months)) : 0;
+  const each = planNum(plan.monthly);
+  if (!m || !each || !cap) return null;
+  const dcaTotal = each * m;
+  return { months: m, each: each, dcaTotal: dcaTotal, extraCash: Math.max(0, cap - dcaTotal), over: Math.max(0, dcaTotal - cap) };
+}
+
 function entryAmounts(plan, left, cap) {
   const months = monthsOk(plan) ? Math.floor(planNum(plan.months)) : 0;
   const rawExtra = planNum(plan.extraCash);
   const extraCash = cap ? Math.min(rawExtra, cap) : rawExtra;
   const dcaCap = Math.max(0, cap - extraCash);
   // 銀行按整數元扣款：由月數換算時無條件捨去到元，避免「顯示金額 × 期數」超過額度（例：20 萬 ÷ 63 期 → 3,174 元）。
-  const each = planNum(plan.monthly) || (dcaCap && months ? Math.floor(dcaCap / months) : 0);
-  if (!each) return null;
+  const each = planNum(plan.monthly);
+  if (!each || !months) return null;
   const used = Math.max(0, parseInt(plan.extraUsed, 10) || 0);
   const extraEach = extraCash ? planNum(plan.extraEach) : 0;
-  const result = { each: each, months: months || null, fromMonths: !planNum(plan.monthly), dcaCap: dcaCap, extraOverCap: cap > 0 && rawExtra >= cap, extraCash: extraCash, extraEach: extraEach, used: used };
+  const result = { each: each, months: months || null, dcaCap: dcaCap, extraOverCap: cap > 0 && rawExtra >= cap, extraCash: extraCash, extraEach: extraEach, used: used };
   // 台企銀黃金存摺（官網，2026-11-28 查證）：定期定額按金額扣款、每次至少 3,000 元，
   // 換算成含小數的公克數；單筆買進（手動加碼）必須是 1 公克的整數倍。
   const target = SITE_DATA.targets[plan.code];
@@ -1830,6 +1841,16 @@ function applyPlanDraft(draft) {
     const value = draft[key];
     PLAN[key] = typeof value === "number" ? String(value) : value;
   });
+  // 預留加碼現金由「上限 − 每月扣款 × 月數」算出；使用者只說了要留多少加碼現金和月數時，
+  // 反推每月扣款（捨去到元），讓算回來的預留現金與他說的一致。
+  if (draft.extraCash && draft.months && !draft.monthly) {
+    const capNow = planNum(PLAN.budget) || (planNum(PLAN.lossAmount) ? capsFromLoss(planNum(PLAN.lossAmount), PLAN.code).y1 : 0);
+    const each = capNow > draft.extraCash ? Math.floor((capNow - draft.extraCash) / draft.months) : 0;
+    if (each > 0) {
+      PLAN.monthly = String(each);
+      keys.push("monthly");
+    }
+  }
   if (draft.reviewEvery) {
     const months = (PLAN_REVIEW_EVERY.find((item) => item[0] === draft.reviewEvery) || [0, 0, 3])[2];
     PLAN.nextReview = addMonthsIso(new Date(), months);
@@ -1932,20 +1953,17 @@ function renderPlan(planOverride) {
   grid.appendChild(s2);
 
   // 3. 進場方式
-  const s3 = planStep(3, "定期定額與加碼", "黃金上限已包含加碼現金：上限扣掉預留加碼現金，就是定期定額的額度。");
+  const s3 = planStep(3, "定期定額與加碼", "先定月數和每月扣款；黃金上限 − 每月扣款 × 月數，就是可以預留的加碼現金。");
   const r3 = el("div", { className: "plan-row" });
   PLAN_UI.monthsInput = planNumber("months", "例如 24", "1");
   const monthsField = planField("定期定額月數", PLAN_UI.monthsInput, "依預計持有期間");
   PLAN_UI.monthsHint = monthsField.querySelector("small");
   r3.appendChild(monthsField);
   r3.appendChild(planField("每月扣款金額（元）", planNumber("monthly", "例如 5000", "1000"), "存摺每月至少 3,000 元"));
-  const extraInput = planNumber("extraCash", "選填，例如 30000");
-  extraInput.addEventListener("change", () => renderPlan(PLAN));
-  r3.appendChild(planField("預留加碼現金（元）", extraInput, "從上限裡預留，偏冷時才用"));
-  if (planNum(PLAN.extraCash)) {
-    r3.appendChild(planField("每次加碼金額（元）", planNumber("extraEach", "例如 10000"), "存摺以整數公克、至少 1 公克"));
-    r3.appendChild(planField("已加碼幾次", planNumber("extraUsed", "0", "1")));
-  }
+  PLAN_UI.extraOut = el("input", { type: "text", readOnly: true, className: "plan-derived", placeholder: "先填月數和每月扣款" });
+  r3.appendChild(planField("預留加碼現金（自動計算）", PLAN_UI.extraOut, "上限 − 每月扣款 × 月數"));
+  r3.appendChild(planField("每次加碼金額（元）", planNumber("extraEach", "例如 10000"), "存摺以整數公克、至少 1 公克"));
+  r3.appendChild(planField("已加碼幾次", planNumber("extraUsed", "0", "1")));
   s3.appendChild(r3);
   PLAN_UI.entryOut = el("div", { className: "plan-out" });
   s3.appendChild(PLAN_UI.entryOut);
@@ -2063,6 +2081,13 @@ function updatePlanOutputs() {
   const cap = budget || (caps ? caps.y1 : 0);
   const left = Math.max(0, cap - invested);
   const name = SHORT_NAMES[target.code] || target.display_name;
+  const reserve = derivedReserve(PLAN, cap);
+  const reserveText = reserve ? String(reserve.extraCash) : "";
+  if ((PLAN.extraCash || "") !== reserveText) {
+    PLAN.extraCash = reserveText;
+    savePlan();
+  }
+  if (PLAN_UI.extraOut) PLAN_UI.extraOut.value = reserve ? money(reserve.extraCash) : "";
 
   // 1. 購買目的的提醒
   const purposeWarnings = [];
@@ -2123,14 +2148,9 @@ function updatePlanOutputs() {
   if (!monthsOk(PLAN)) {
     entryWarnings.push("⚠ 預計持有 " + horizonName + "，定期定額月數要在 " + mLo + (mHi >= 600 ? " 個月以上" : "～" + mHi + " 個月之間") + "；目前填 " + Math.floor(planNum(PLAN.months)) + " 個月，請修改月數或預計持有期間。");
   }
-  const extraForCheck = planNum(PLAN.extraCash);
-  const mForCheck = monthsOk(PLAN) ? Math.floor(planNum(PLAN.months)) : 0;
-  if (cap && planNum(PLAN.monthly) && mForCheck) {
-    const total = planNum(PLAN.monthly) * mForCheck + extraForCheck;
-    if (total > cap + 1e-8) {
-      entryWarnings.push("⚠ 每月扣款 " + money(planNum(PLAN.monthly)) + " × " + mForCheck + " 個月" + (extraForCheck ? " ＋ 預留加碼現金 " + money(extraForCheck) : "") +
-        " ＝ " + money(total) + "，超過上限 " + money(cap) + "（多 " + money(total - cap) + "）。請調低每月扣款、月數或加碼現金。");
-    }
+  if (reserve && reserve.over > 1e-8) {
+    entryWarnings.push("⚠ 每月扣款 " + money(reserve.each) + " × " + reserve.months + " 個月 ＝ " + money(reserve.dcaTotal) +
+      "，超過上限 " + money(cap) + "（多 " + money(reserve.over) + "），沒有錢可以預留加碼。請調低每月扣款或月數。");
   }
   const amounts = entryAmounts(PLAN, left, cap);
   // 條列：警告放最上面，接著每項一行「標題：內容」；銀行規定放最下面的小字。
@@ -2139,7 +2159,7 @@ function updatePlanOutputs() {
   out.innerHTML = "";
   entryWarnings.forEach((w) => out.appendChild(el("div", { className: "plan-warn", textContent: w })));
   if (!amounts) {
-    out.appendChild(el("p", { textContent: "填定期定額月數（網站用定期定額額度 ÷ 月數算出每月扣款），或直接填每月扣款金額（網站算出約幾期扣完）。定期定額額度＝上限 − 預留加碼現金。台企銀黃金存摺每次至少 3,000 元。" }));
+    out.appendChild(el("p", { textContent: "先填定期定額月數和每月扣款金額，網站會用「上限 − 每月扣款 × 月數」算出可以預留的加碼現金。台企銀黃金存摺每次至少 3,000 元。" }));
   } else {
     const isTbb = target.code === "TBBGOLD";
     const list = el("ul", { className: "plan-list" });
@@ -2150,10 +2170,12 @@ function updatePlanOutputs() {
       li.appendChild(document.createTextNode(value));
       list.appendChild(li);
     };
-    if (amounts.extraCash) item("定期定額額度", money(amounts.dcaCap) + "（上限 − 預留加碼現金）");
+    item("定期定額總額", reserve && reserve.over > 1e-8
+      ? money(amounts.dcaCap) + "（扣款總額超過上限，以上限計）"
+      : money(amounts.dcaCap) + "（每月扣款 × " + amounts.months + " 個月）");
     item("每月扣款", money(amounts.each) +
       (isTbb ? "，約 " + amounts.dcaGrams.toFixed(2) + " 公克" : "，約 " + Math.floor(amounts.each / price).toLocaleString("en-US") + " 股") +
-      "（以現價 " + fmtPrice(price, target) + unit + "計，會隨價格變動）" + (amounts.fromMonths ? "，分 " + amounts.months + " 個月" : ""));
+      "（以現價 " + fmtPrice(price, target) + unit + "計，會隨價格變動）");
     if (isTbb && amounts.belowMin) item("最低金額", "低於台企銀定期定額最低 3,000 元", true);
     if (cap && !amounts.belowMin) {
       item("扣款進度", amounts.reached ? "定期定額額度已扣完，請回顧計畫" :
@@ -2162,13 +2184,15 @@ function updatePlanOutputs() {
           (isTbb && amounts.remainder < TBB_DCA_MIN ? "（剩餘金額低於最低扣款金額）" : ""), amounts.reached);
     }
     if (amounts.extraCash) {
-      item("預留加碼現金", money(amounts.extraCash) + "，還剩約 " + money(amounts.extraLeft));
+      item("預留加碼現金", money(amounts.extraCash) + "（上限 − 定期定額總額），還剩約 " + money(amounts.extraLeft));
       item("每次加碼", amounts.extraEach
         ? extraEachText(amounts) + "，還可以加碼約 " + amounts.extraTimesLeft + " 次" + (amounts.extraShort ? "（不到 1 公克，照最低 1 公克會比設定的多）" : "")
         : "請填每次加碼金額", !amounts.extraEach || amounts.extraShort);
       item("加碼條件", "綜合冷熱分數 ≥ 65（偏冷）；次數不限，兩次至少隔 10 個已確認交易日" + (isTbb ? "（以牌價日期計）" : "") + "，沒用到的現金就留著");
     } else {
-      item("加碼", "沒有預留加碼現金，只照每月定期定額執行");
+      item("加碼", reserve && reserve.over > 1e-8
+        ? "扣款總額超過上限，沒有預留加碼現金；請調低每月扣款或月數"
+        : "上限剛好用在定期定額，沒有預留加碼現金；想加碼就調低每月扣款或月數", !!(reserve && reserve.over > 1e-8));
     }
     out.appendChild(list);
     if (isTbb) out.appendChild(el("small", { className: "plan-note", textContent: TBB_DCA_NOTE }));

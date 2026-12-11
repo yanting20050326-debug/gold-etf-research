@@ -82,7 +82,7 @@ export function computePlanFacts(site, plan, todayIso) {
       if (pos.超過上限) facts.超過上限 = pos.超過上限;
       if (pos.加碼現金檢查) facts.加碼現金檢查 = pos.加碼現金檢查;
       if (pos.定期定額月數檢查) facts.定期定額月數檢查 = pos.定期定額月數檢查;
-      if (pos.上限檢查_扣款加加碼) facts.上限檢查_扣款加加碼 = pos.上限檢查_扣款加加碼;
+      if (pos.上限檢查_扣款總額) facts.上限檢查_扣款總額 = pos.上限檢查_扣款總額;
       facts.上限全部投入時的最壞情境虧損 = pos.上限全部投入時的最壞情境虧損;
       facts.定期定額 = pos.定期定額;
       if (pos.加碼) {
