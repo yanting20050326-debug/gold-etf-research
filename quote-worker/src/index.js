@@ -145,12 +145,12 @@ async function fetchTwse(now, { kv, sleep = delay } = {}) {
   }
 }
 
-// 台企銀牌價不必每 10 秒問一次銀行：邊緣快取 60 秒，盤中掛牌變動最多晚一分鐘。
+// 台企銀牌價不必每 10 秒問一次銀行：邊緣快取 30 秒；加上回應快取 10 秒、網頁每 15 秒輪詢，銀行掛新牌價後 1 分鐘內上畫面。
 async function fetchTbbGold() {
   const response = await fetch(TBB_DAY_PRICE_URL, {
     headers: { "User-Agent": "Mozilla/5.0", "Accept-Language": "zh-TW,zh;q=0.9" },
     signal: AbortSignal.timeout(UPSTREAM_TIMEOUT_MS),
-    cf: { cacheTtl: 60, cacheEverything: true },
+    cf: { cacheTtl: 30, cacheEverything: true },
   });
   if (!response.ok) throw new Error(`TBB HTTP ${response.status}`);
   return parseTbbDayPage(await response.text());
