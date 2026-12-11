@@ -244,6 +244,10 @@
   .plan-check input { margin-top: 4px; accent-color: var(--brand); flex: 0 0 auto; }
   .plan-out { background: var(--cream-2); border-radius: 8px; padding: 8px 12px; font-size: 13.5px; line-height: 1.6; }
   .plan-out b { color: var(--brand-dark); }
+  .plan-out .plan-warn { margin-bottom: 8px; }
+  .plan-out .plan-list { margin: 0; padding-left: 1.2em; display: flex; flex-direction: column; gap: 4px; }
+  .plan-out .plan-list li.warn { color: var(--brand-dark); }
+  .plan-out .plan-note { display: block; margin-top: 8px; color: var(--text-soft); font-size: 12px; line-height: 1.5; }
   .plan-warn { background: var(--brand-soft); color: var(--brand-dark); border-radius: 8px; padding: 8px 12px; font-size: 13px; line-height: 1.55; }
   .plan-table { width: 100%; border-collapse: collapse; font-size: 13.5px; }
   .plan-table th, .plan-table td { padding: 6px 8px; border-bottom: 1px solid var(--brand-soft); text-align: right; white-space: nowrap; }
@@ -1908,7 +1912,7 @@ function renderPlan(planOverride) {
   extraInput.addEventListener("change", () => renderPlan(PLAN));
   r3.appendChild(planField("預留加碼現金（元）", extraInput, "從上限裡預留，偏冷時才用"));
   if (planNum(PLAN.extraCash)) {
-    r3.appendChild(planField("每次加碼金額（元）", planNumber("extraEach", "例如 10000"), "存摺以整數公克買，至少 1 公克"));
+    r3.appendChild(planField("每次加碼金額（元）", planNumber("extraEach", "例如 10000"), "存摺以整數公克、至少 1 公克"));
     r3.appendChild(planField("已加碼幾次", planNumber("extraUsed", "0", "1")));
   }
   s3.appendChild(r3);
@@ -2098,36 +2102,47 @@ function updatePlanOutputs() {
     }
   }
   const amounts = entryAmounts(PLAN, left, cap);
+  // 條列：警告放最上面，接著每項一行「標題：內容」；銀行規定放最下面的小字。
+  const entryLines = [];
+  const out = PLAN_UI.entryOut;
+  out.innerHTML = "";
+  entryWarnings.forEach((w) => out.appendChild(el("div", { className: "plan-warn", textContent: w })));
   if (!amounts) {
-    PLAN_UI.entryOut.textContent = "填定期定額月數（網站用定期定額額度 ÷ 月數算出每月扣款），或直接填每月扣款金額（網站算出約幾期扣完）。定期定額額度＝上限 − 預留加碼現金。台企銀黃金存摺每次至少 3,000 元。";
+    out.appendChild(el("p", { textContent: "填定期定額月數（網站用定期定額額度 ÷ 月數算出每月扣款），或直接填每月扣款金額（網站算出約幾期扣完）。定期定額額度＝上限 − 預留加碼現金。台企銀黃金存摺每次至少 3,000 元。" }));
   } else {
     const isTbb = target.code === "TBBGOLD";
-    let text =
-      (amounts.extraCash ? "定期定額額度 " + money(amounts.dcaCap) + "（上限 − 預留加碼現金）。" : "") +
-      (amounts.fromMonths ? "分 " + amounts.months + " 個月：" : "") + "每月固定扣款" + perPeriodText(amounts) +
-      (isTbb
-        ? "（以現價 " + fmtPrice(price, target) + unit + "計，公克數會隨金價變動）。"
-        : "（以現價 " + fmtPrice(price, target) + unit + "約可買 " + Math.floor(amounts.each / price).toLocaleString("en-US") + " 股，股數會隨價格變動）。") +
-      (!cap ? "" : amounts.reached ? "⚠ 定期定額額度已扣完，請回顧計畫。" : amounts.belowMin ? "" :
-        amounts.monthsToCap != null ? amounts.monthsToCap + " 期扣完。" :
-        amounts.fullPeriods + " 期後還剩 " + money(amounts.remainder) + "；下一筆完整扣款會超過額度。" +
-          (isTbb && amounts.remainder < TBB_DCA_MIN ? "剩餘金額低於每次定期定額最低金額。" : "")) +
-      (isTbb && amounts.belowMin ? "⚠ 低於台企銀定期定額最低 3,000 元。" : "") +
-      (isTbb ? TBB_DCA_NOTE : "");
-    if (amounts.extraCash) {
-      text +=
-        "預留加碼現金 " + money(amounts.extraCash) + "（還剩約 " + money(amounts.extraLeft) + "）" +
-        (amounts.extraEach
-          ? "：綜合冷熱分數 ≥ 65（偏冷）時加碼一次 " + extraEachText(amounts) + "，還可以加碼約 " + amounts.extraTimesLeft + " 次" +
-            (amounts.extraShort ? "（⚠ 每次加碼金額不到 1 公克，照最低 1 公克加碼會比設定的多）" : "")
-          : "：請填每次加碼金額") +
-        "；次數不限，兩次至少隔 10 個已確認交易日（黃金存摺以牌價日期計），沒用到的現金就留著。";
-    } else {
-      text += "沒有預留加碼現金：只照每月定期定額執行。";
+    const list = el("ul", { className: "plan-list" });
+    const item = (label, value, warn) => {
+      entryLines.push(label + "：" + value);
+      const li = el("li", { className: warn ? "warn" : "" });
+      li.appendChild(el("b", { textContent: label + "：" }));
+      li.appendChild(document.createTextNode(value));
+      list.appendChild(li);
+    };
+    if (amounts.extraCash) item("定期定額額度", money(amounts.dcaCap) + "（上限 − 預留加碼現金）");
+    item("每月扣款", money(amounts.each) +
+      (isTbb ? "，約 " + amounts.dcaGrams.toFixed(2) + " 公克" : "，約 " + Math.floor(amounts.each / price).toLocaleString("en-US") + " 股") +
+      "（以現價 " + fmtPrice(price, target) + unit + "計，會隨價格變動）" + (amounts.fromMonths ? "，分 " + amounts.months + " 個月" : ""));
+    if (isTbb && amounts.belowMin) item("最低金額", "低於台企銀定期定額最低 3,000 元", true);
+    if (cap && !amounts.belowMin) {
+      item("扣款進度", amounts.reached ? "定期定額額度已扣完，請回顧計畫" :
+        amounts.monthsToCap != null ? "約 " + amounts.monthsToCap + " 期扣完" :
+        amounts.fullPeriods + " 期後還剩 " + money(amounts.remainder) + "，下一筆完整扣款會超過額度" +
+          (isTbb && amounts.remainder < TBB_DCA_MIN ? "（剩餘金額低於最低扣款金額）" : ""), amounts.reached);
     }
-    PLAN_UI.entryOut.textContent = text;
+    if (amounts.extraCash) {
+      item("預留加碼現金", money(amounts.extraCash) + "，還剩約 " + money(amounts.extraLeft));
+      item("每次加碼", amounts.extraEach
+        ? extraEachText(amounts) + "，還可以加碼約 " + amounts.extraTimesLeft + " 次" + (amounts.extraShort ? "（不到 1 公克，照最低 1 公克會比設定的多）" : "")
+        : "請填每次加碼金額", !amounts.extraEach || amounts.extraShort);
+      item("加碼條件", "綜合冷熱分數 ≥ 65（偏冷）；次數不限，兩次至少隔 10 個已確認交易日" + (isTbb ? "（以牌價日期計）" : "") + "，沒用到的現金就留著");
+    } else {
+      item("加碼", "沒有預留加碼現金，只照每月定期定額執行");
+    }
+    out.appendChild(list);
+    if (isTbb) out.appendChild(el("small", { className: "plan-note", textContent: TBB_DCA_NOTE }));
   }
-  if (entryWarnings.length) PLAN_UI.entryOut.textContent = entryWarnings.join(" ") + " " + PLAN_UI.entryOut.textContent;
+  PLAN_UI.entryLines = entryWarnings.concat(entryLines);
   PLAN_UI.condLossLimit.textContent = loss ? "虧損超過我能接受的 " + money(loss) + " 時，重新檢視整份計畫" : "虧損超過我能接受的金額時，重新檢視整份計畫";
 
   // 4. 下跌情境
@@ -2171,7 +2186,8 @@ function updatePlanOutputs() {
       (caps ? "（建議上限：一年最壞 " + money(caps.y1) + "／歷史最大跌幅 " + money(caps.max) + "）" : "") +
       "；我的上限 " + (budget ? money(budget) : "（未填）") + "；目前已投入 " + money(invested) + "。"
   );
-  lines.push("3. 定期定額與加碼：" + PLAN_UI.entryOut.textContent);
+  lines.push("3. 定期定額與加碼：");
+  (PLAN_UI.entryLines || []).forEach((line) => lines.push("   ・" + line));
   if (PLAN.conditions.keepSchedule) lines.push("・" + PLAN_UI.condKeepSchedule.textContent);
   if (PLAN.conditions.overCap) lines.push("・" + PLAN_UI.condOverCap.textContent);
   if (PLAN.conditions.lossLimit) lines.push("・" + PLAN_UI.condLossLimit.textContent);
