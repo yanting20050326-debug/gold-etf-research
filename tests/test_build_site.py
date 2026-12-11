@@ -892,3 +892,26 @@ def test_comex_official_daily_close_is_not_overwritten_by_same_session_minute_qu
     assert (live["close"], live["is_realtime"]) == (4170.0, True)
     nxt = build("2026-12-07 07:05", 4210.0, after_close)
     assert (nxt["close"], nxt["is_realtime"]) == (4210.0, True)
+
+
+def test_comex_minute_quote_keeps_a_reference_close_for_the_change_percent(tmp_path, monkeypatch):
+    """虛構資料：分鐘價和日線收盤不同時，漲跌參考價仍要有（同一盤→前一根；新的一盤→最後一根）。"""
+    from datetime import date
+
+    from gold_research.build_site import _build_intl_gold_target
+
+    monkeypatch.delenv("GEMINI_API_KEY", raising=False)
+    points = [PricePoint(date=f"2026-11-{d:02d}", close=4100.0 + d) for d in range(1, 31)]
+    points.append(PricePoint(date="2026-12-04", close=4200.0))
+    during = datetime(2026, 12, 4, 15, 0, tzinfo=UTC)
+    after_close = datetime(2026, 12, 6, 2, 0, tzinfo=UTC)
+
+    def build(quote_time: str, price: float, now: datetime) -> dict:
+        return _build_intl_gold_target(
+            points, "2026-12-04", LatestQuote(price=price, quote_time=quote_time), None, date(2026, 12, 7), tmp_path, now=now
+        )["latest"]
+
+    same_session = build("2026-12-04 22:30", 4170.0, during)
+    assert (same_session["close"], same_session["prev_close"]) == (4170.0, 4130.0)
+    next_session = build("2026-12-07 07:05", 4210.0, after_close)
+    assert (next_session["close"], next_session["prev_close"]) == (4210.0, 4200.0)

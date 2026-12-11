@@ -198,6 +198,7 @@ def _build_latest(
     volume: int | None,
     realtime: object | None,
     prev_close: float | None = None,
+    prev_close_known: bool = False,
 ) -> dict:
     """組裝 `latest` 欄位；有即時報價就用即時報價覆蓋顯示，沒有就用日線收盤。
 
@@ -231,7 +232,9 @@ def _build_latest(
             "quote_time": realtime.quote_time,
             "is_realtime": True,
             "prev_close": (
-                prev_close if round(realtime.price, 2) == round(close, 2) else None
+                prev_close
+                if prev_close_known or round(realtime.price, 2) == round(close, 2)
+                else None
             ),
         }
     raise TypeError(f"unsupported realtime quote type: {type(realtime)!r}")
@@ -423,6 +426,18 @@ def comex_session_closed(session_date: str, now: datetime | None) -> bool:
     return now >= close
 
 
+def _intl_reference_close(
+    points: list[PricePoint], realtime: LatestQuote | None
+) -> float | None:
+    """分鐘報價的漲跌參考價：屬於最後一根日線那一盤 → 前一根收盤；
+    屬於日線還沒有的新一盤 → 最後一根收盤。分鐘價和日線收盤不同不代表沒有參考價。"""
+    if realtime is not None:
+        session = comex_session_date(realtime.quote_time)
+        if session is not None and session > points[-1].date:
+            return points[-1].close
+    return points[-2].close if len(points) >= 2 else None
+
+
 def _build_intl_gold_target(
     points: list[PricePoint],
     as_of: str,
@@ -485,7 +500,8 @@ def _build_intl_gold_target(
             latest_point.close,
             None,
             realtime,
-            points[-2].close if len(points) >= 2 else None,
+            _intl_reference_close(points, realtime),
+            prev_close_known=realtime is not None,
         ),
         "indicators": indicators,
         "chart": [{"trading_date": p.date, "close": p.close} for p in points],
