@@ -65,6 +65,7 @@ export function computePlanFacts(site, plan, todayIso) {
       invested: plan.invested,
       monthly: plan.monthly,
       months: plan.months,
+      horizon: plan.horizon,
       extraCash: plan.extraCash,
       extraEach: plan.extraEach,
       extraUsed: plan.extraUsed,
@@ -80,6 +81,8 @@ export function computePlanFacts(site, plan, todayIso) {
       facts.已用掉上限的百分比 = pos.黃金上限 > 0 ? round((pos.目前已投入 / pos.黃金上限) * 100) : null;
       if (pos.超過上限) facts.超過上限 = pos.超過上限;
       if (pos.加碼現金檢查) facts.加碼現金檢查 = pos.加碼現金檢查;
+      if (pos.定期定額月數檢查) facts.定期定額月數檢查 = pos.定期定額月數檢查;
+      if (pos.上限檢查_扣款加加碼) facts.上限檢查_扣款加加碼 = pos.上限檢查_扣款加加碼;
       facts.上限全部投入時的最壞情境虧損 = pos.上限全部投入時的最壞情境虧損;
       facts.定期定額 = pos.定期定額;
       if (pos.加碼) {

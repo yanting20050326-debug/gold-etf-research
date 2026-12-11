@@ -33,6 +33,7 @@ export function extraSignal(target, lastExtraDate, used = 0) {
 }
 
 const TRADABLE = ["TBBGOLD", "00635U", "00708L"];
+export const HORIZON_MONTHS = { lt1: [1, 12], "1to3": [12, 36], "3to5": [36, 60], gt5: [60, 600] };
 
 const round = (value, digits = 0) => {
   const f = 10 ** digits;
@@ -97,7 +98,14 @@ export function calcPositionPlan(site, args) {
   const extraSpent = extraCash > 0 ? extraUsed * extraActual : 0;
   // 定期定額：每月扣款由客戶自訂、固定不變；算「約幾個月會到上限」。沒填就不算。
   // 客戶可以填每月扣款或定期定額月數：只填月數時，每月扣款＝上限 ÷ 月數；兩個都填以每月扣款為準。
-  const months = Math.floor(positive(args?.months) ?? 0);
+  // 定期定額月數要落在預計持有期間內（與網頁同一套範圍）；超出就不拿來換算。
+  const range = HORIZON_MONTHS[args?.horizon] ?? [1, 600];
+  const rawMonths = Math.floor(positive(args?.months) ?? 0);
+  const months = rawMonths && (rawMonths < range[0] || rawMonths > range[1]) ? 0 : rawMonths;
+  if (rawMonths && !months) result.定期定額月數檢查 = `預計持有期間的定期定額月數要在 ${range[0]}～${range[1]} 個月之間，目前填 ${rawMonths} 個月`;
+  if (positive(args?.monthly) && months && positive(args.monthly) * months + extraCash > cap + 1e-8) {
+    result.上限檢查_扣款加加碼 = `每月扣款 × 月數 ＋ 預留加碼現金 ＝ ${round(positive(args.monthly) * months + extraCash)} 元，超過黃金上限 ${cap} 元`;
+  }
   // 銀行按整數元扣款：由月數換算時無條件捨去到元，避免「顯示金額 × 期數」超過上限（例：20 萬 ÷ 63 期 → 3,174 元）。
   const monthly = positive(args?.monthly) ?? (months && dcaCap ? Math.floor(dcaCap / months) : null);
   if (monthly) {

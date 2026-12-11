@@ -383,8 +383,19 @@ const EXTRA_RULE = { gapSessions: 10, coldScore: 65 };
 // 加碼每次金額客戶自訂，單筆下單：存摺換成整數公克（至少 1 公克）、ETF 換成股數。
 // 客戶可以填「每月扣款」或「定期定額月數」：只填月數時，每月扣款＝定期定額額度 ÷ 月數；兩個都填以每月扣款為準。
 // 「目前已投入」包含加碼：定期定額已扣＝已投入 − 已加碼金額（加碼次數 × 每次實際金額）。
+// 定期定額月數要落在預計持有期間內（1～3 年＝12～36 個月）；超出範圍就不拿來換算。
+const HORIZON_MONTHS = { lt1: [1, 12], "1to3": [12, 36], "3to5": [36, 60], gt5: [60, 600] };
+function monthsRange(plan) {
+  return HORIZON_MONTHS[plan.horizon] || [1, 600];
+}
+function monthsOk(plan) {
+  const m = Math.floor(planNum(plan.months));
+  const [lo, hi] = monthsRange(plan);
+  return !m || (m >= lo && m <= hi);
+}
+
 function entryAmounts(plan, left, cap) {
-  const months = Math.floor(planNum(plan.months));
+  const months = monthsOk(plan) ? Math.floor(planNum(plan.months)) : 0;
   const rawExtra = planNum(plan.extraCash);
   const extraCash = cap ? Math.min(rawExtra, cap) : rawExtra;
   const dcaCap = Math.max(0, cap - extraCash);
@@ -1888,7 +1899,10 @@ function renderPlan(planOverride) {
   // 3. 進場方式
   const s3 = planStep(3, "定期定額與加碼", "黃金上限已包含加碼現金：上限扣掉預留加碼現金，就是定期定額的額度。");
   const r3 = el("div", { className: "plan-row" });
-  r3.appendChild(planField("定期定額月數", planNumber("months", "例如 24", "1"), "自己決定扣幾個月"));
+  PLAN_UI.monthsInput = planNumber("months", "例如 24", "1");
+  const monthsField = planField("定期定額月數", PLAN_UI.monthsInput, "依預計持有期間");
+  PLAN_UI.monthsHint = monthsField.querySelector("small");
+  r3.appendChild(monthsField);
   r3.appendChild(planField("每月扣款金額（元）", planNumber("monthly", "例如 5000", "1000"), "存摺每月至少 3,000 元"));
   const extraInput = planNumber("extraCash", "選填，例如 30000");
   extraInput.addEventListener("change", () => renderPlan(PLAN));
@@ -2063,6 +2077,26 @@ function updatePlanOutputs() {
   PLAN_UI.budgetOut.textContent = budgetText;
 
   // 3. 定期定額與加碼
+  const [mLo, mHi] = monthsRange(PLAN);
+  if (PLAN_UI.monthsInput) {
+    PLAN_UI.monthsInput.min = String(mLo);
+    PLAN_UI.monthsInput.max = String(mHi);
+  }
+  const horizonName = optionLabel(PLAN_HORIZONS, PLAN.horizon);
+  if (PLAN_UI.monthsHint) PLAN_UI.monthsHint.textContent = "持有 " + horizonName + "：" + mLo + "～" + (mHi >= 600 ? "" : mHi + " ") + "個月" + (mHi >= 600 ? "以上" : "");
+  const entryWarnings = [];
+  if (!monthsOk(PLAN)) {
+    entryWarnings.push("⚠ 預計持有 " + horizonName + "，定期定額月數要在 " + mLo + (mHi >= 600 ? " 個月以上" : "～" + mHi + " 個月之間") + "；目前填 " + Math.floor(planNum(PLAN.months)) + " 個月，請修改月數或預計持有期間。");
+  }
+  const extraForCheck = planNum(PLAN.extraCash);
+  const mForCheck = monthsOk(PLAN) ? Math.floor(planNum(PLAN.months)) : 0;
+  if (cap && planNum(PLAN.monthly) && mForCheck) {
+    const total = planNum(PLAN.monthly) * mForCheck + extraForCheck;
+    if (total > cap + 1e-8) {
+      entryWarnings.push("⚠ 每月扣款 " + money(planNum(PLAN.monthly)) + " × " + mForCheck + " 個月" + (extraForCheck ? " ＋ 預留加碼現金 " + money(extraForCheck) : "") +
+        " ＝ " + money(total) + "，超過上限 " + money(cap) + "（多 " + money(total - cap) + "）。請調低每月扣款、月數或加碼現金。");
+    }
+  }
   const amounts = entryAmounts(PLAN, left, cap);
   if (!amounts) {
     PLAN_UI.entryOut.textContent = "填定期定額月數（網站用定期定額額度 ÷ 月數算出每月扣款），或直接填每月扣款金額（網站算出約幾期扣完）。定期定額額度＝上限 − 預留加碼現金。台企銀黃金存摺每次至少 3,000 元。";
@@ -2093,6 +2127,7 @@ function updatePlanOutputs() {
     }
     PLAN_UI.entryOut.textContent = text;
   }
+  if (entryWarnings.length) PLAN_UI.entryOut.textContent = entryWarnings.join(" ") + " " + PLAN_UI.entryOut.textContent;
   PLAN_UI.condLossLimit.textContent = loss ? "虧損超過我能接受的 " + money(loss) + " 時，重新檢視整份計畫" : "虧損超過我能接受的金額時，重新檢視整份計畫";
 
   // 4. 下跌情境
@@ -2116,7 +2151,7 @@ function updatePlanOutputs() {
     table.appendChild(row);
   });
   PLAN_UI.dropNote.textContent =
-    "以目前價格、" + (extraAll ? "上限加上預留加碼現金" : "上限") + "全部投入估算；分批買進的平均成本會不同。最壞跌幅來自" + RISK_REF.source + "，未來可能更深。" +
+    "以目前價格、上限（已包含加碼現金）全部投入估算；分批買進的平均成本會不同。最壞跌幅來自" + RISK_REF.source + "，未來可能更深。" +
     (PLAN.code === "00708L" ? "00708L 是 2 倍槓桿，最壞跌幅用 2 倍粗估（每日重設，實際會偏離）。" : "");
   const moneyWarnings = [];
   if (PLAN.needMoney !== "no") {
@@ -2390,8 +2425,14 @@ function applyLiveQuote(target, quote) {
   if (target.code === "GCF" && day === target.latest.trading_date && target.latest.session_closed) return false;
   const current = quoteStamp(target.latest);
   if (Number.isFinite(current) && time <= current) return false;
+  // 報價沒附前一日收盤（例如 Yahoo 分鐘價）時沿用原本的參考價；換到新的一天才改用上一筆價格。
+  let prev = Number.isFinite(quote.prev_close) && quote.prev_close > 0 ? quote.prev_close : null;
+  if (prev === null) {
+    const sameDay = (target.latest.live_day || target.latest.trading_date) === day;
+    prev = sameDay ? target.latest.prev_close : target.latest.close;
+  }
   Object.assign(target.latest, {close: quote.close, quote_time: quote.quote_time, quote_date: quote.quote_date || null,
-    is_realtime: true, prev_close: Number.isFinite(quote.prev_close) && quote.prev_close > 0 ? quote.prev_close : null});
+    is_realtime: true, live_day: day, prev_close: Number.isFinite(prev) && prev > 0 ? prev : null});
   return true;
 }
 

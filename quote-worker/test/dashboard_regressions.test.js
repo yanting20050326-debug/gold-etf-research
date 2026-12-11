@@ -140,3 +140,27 @@ test("cap includes top-up cash: page and Worker split the cap the same way; inve
   const months = JSON.parse(run(`JSON.stringify(entryAmounts({code:"TBBGOLD", budget:150000, extraCash:30000, months:24}, 150000, 150000).each)`));
   assert.equal(months, 5000); // (150000 − 30000) ÷ 24
 });
+
+test("plan guards: months must fit the holding period; monthly × months + top-up cash over the cap is flagged by the Worker", () => {
+  const run = sandbox();
+  assert.equal(run(`[monthsOk({horizon:"1to3", months:"36"}), monthsOk({horizon:"1to3", months:"48"}), monthsOk({horizon:"lt1", months:"12"}),
+    monthsOk({horizon:"gt5", months:"59"}), entryAmounts({code:"00635U", horizon:"1to3", months:"48"}, 120000, 120000)].join(",")`),
+    "true,false,true,false,");
+  const site = {targets:{TBBGOLD:{display_name:"黃金存摺", latest:{close:3888}}}};
+  const over = calcPositionPlan(site, {code:"TBBGOLD", budget:150000, monthly:5000, months:24, extraCash:40000, horizon:"1to3"});
+  assert.match(over.上限檢查_扣款加加碼, /160000 元，超過黃金上限 150000/);
+  const bad = calcPositionPlan(site, {code:"TBBGOLD", budget:150000, months:48, horizon:"1to3"});
+  assert.match(bad.定期定額月數檢查, /12～36/);
+  assert.equal(bad.定期定額, "每月扣款金額未填");
+});
+
+test("a live quote without its own previous close keeps the reference price for the same day", () => {
+  const run = sandbox();
+  assert.equal(run(`
+    const t = {code:"GCF", latest:{trading_date:"2026-12-11", close:3668.8, prev_close:3801.8, is_realtime:true, quote_time:"2026-12-11 10:41"}};
+    const a = applyLiveQuote(t, {quote_time:"2026-12-11 10:50", close:3670.6});
+    const keep = t.latest.prev_close;
+    const b = applyLiveQuote(t, {quote_time:"2026-12-11 11:00", close:3672});
+    [a, keep, b, t.latest.prev_close, Math.round(priceInfo(t).pct * 100) / 100].join(",")
+  `), "true,3801.8,true,3801.8,-3.41");
+});
