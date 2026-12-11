@@ -168,6 +168,18 @@
   .score-big .num { font-size: 36px; font-weight: 700; color: var(--brand); line-height: 1.1; }
   .score-big .num small { font-size: 15px; }
   .score-chips { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 8px; }
+  .score-rows { display: flex; flex-direction: column; gap: 10px; margin-top: 14px; }
+  .score-row { display: grid; grid-template-columns: 52px 1fr 34px; grid-template-rows: auto auto; column-gap: 10px; align-items: center; }
+  .score-row .score-name { font-size: 13px; font-weight: 700; }
+  .score-row .score-bar { height: 8px; border-radius: 4px; background: var(--cream-2); overflow: hidden; }
+  .score-row .score-bar i { display: block; height: 100%; border-radius: 4px; }
+  .score-row .score-bar i.cold { background: var(--cold-bar); }
+  .score-row .score-bar i.mid { background: var(--mid-bar); filter: brightness(0.85); }
+  .score-row .score-bar i.hot { background: var(--hot-bar); }
+  .score-row b { text-align: right; font-size: 15px; }
+  .score-row small { grid-column: 2 / 4; font-size: 12px; color: var(--text-soft); }
+  .score-gap { margin-top: 14px; background: var(--cream-2); border-radius: 8px; padding: 8px 12px; font-size: 13.5px; }
+  .score-gap.on { background: #e3ecf3; color: var(--cold); font-weight: 700; }
   .score-chips .chip { background: var(--cream-2); color: var(--text); font-weight: 400; }
   .ai-text { font-size: 15px; line-height: 1.7; }
   .macro-big { display: flex; align-items: baseline; gap: 10px; }
@@ -371,6 +383,12 @@ const SHORT_NAMES = {
   "00708L": "黃金正2（2倍）",
 };
 const SCORE_ITEM_LABELS = { rsi14: "RSI", bollinger: "布林", ma20: "MA20", macd: "MACD" };
+const SCORE_ITEM_NOTES = {
+  rsi14: "100 − RSI14：近 14 天跌得比漲得多，分數就高",
+  bollinger: "100 − 在通道中的位置：越靠下緣分數越高",
+  ma20: "50 − 偏離月均線 % × 5：低於均線越多分數越高",
+  macd: "50 − MACD 占價格 % × 10：動能越偏空分數越高",
+};
 
 // 黃金購買紀律 v3（docs/分批紀律_v2_設計稿.md）：先決定上限、再選進場方式、定期檢視。
 // 歷史最壞跌幅與 Worker 的 position.js 一致；00708L 用 2 倍粗估。
@@ -1090,11 +1108,24 @@ function renderTechnicalScore(target, simple) {
       textContent: "分數越高＝價格越在低檔（偏冷），越低＝越在高檔（偏熱）。達 65 分（偏冷）是購買計畫裡的加碼條件。想看 RSI、布林等各項分數，切到「進階分析」。僅供研究參考，不是進出場訊號。" }));
     return card;
   }
-  const chips = el("div", { className: "score-chips" });
+  // 四項各自的分數與算法，讓人看得出總分是怎麼來的
+  const rows = el("div", { className: "score-rows" });
   Object.keys(ts.scores).forEach((key) => {
-    chips.appendChild(el("span", { className: "chip", textContent: (SCORE_ITEM_LABELS[key] || key) + " " + fmt(ts.scores[key], 0) }));
+    const v = ts.scores[key];
+    const row = el("div", { className: "score-row" });
+    row.appendChild(el("span", { className: "score-name", textContent: SCORE_ITEM_LABELS[key] || key }));
+    const bar = el("div", { className: "score-bar" });
+    bar.appendChild(el("i", { className: v >= 65 ? "cold" : v < 35 ? "hot" : "mid", style: "width:" + Math.max(2, Math.min(100, v)) + "%" }));
+    row.appendChild(bar);
+    row.appendChild(el("b", { textContent: fmt(v, 0) }));
+    row.appendChild(el("small", { textContent: SCORE_ITEM_NOTES[key] || "" }));
+    rows.appendChild(row);
   });
-  card.appendChild(chips);
+  card.appendChild(rows);
+  const gap = EXTRA_RULE.coldScore - ts.composite;
+  card.appendChild(el("p", { className: "score-gap" + (gap <= 0 ? " on" : ""), textContent: gap <= 0
+    ? "已達 " + EXTRA_RULE.coldScore + " 分（偏冷）：符合購買計畫的加碼條件。"
+    : "距離加碼門檻 " + EXTRA_RULE.coldScore + " 分（偏冷）還差 " + fmt(gap, 0) + " 分；未達門檻時只照每月定期定額執行。" }));
   card.appendChild(
     el("p", {
       className: "note",
