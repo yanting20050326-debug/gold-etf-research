@@ -105,7 +105,7 @@ test("computePlanFacts：上限、已投入、每月扣款與約幾個月到上�
   assert.equal(facts.黃金上限, 103000);
   assert.equal(facts.還可投入, 63000);
   assert.equal(facts.定期定額.每月固定扣款, 7000);
-  assert.equal(facts.定期定額.約幾個月會到上限, 9);
+  assert.equal(facts.定期定額.約幾個月扣完定期定額額度, 9);
   assert.equal(facts.加碼, "沒有預留加碼現金");
   assert.equal(computePlanFacts(site(), PLAN, "2026-11-28").定期定額, "每月扣款金額未填");
   assert.equal(facts.回顧.距今天數, 92);

@@ -29,7 +29,7 @@ test("cross-version rollout: old full-plan fields never reach the AI on the new 
   }});
   assert.equal(out.facts.定期定額.不超過上限的完整扣款期數, 66);
   assert.equal(out.facts.定期定額.剩餘預算, 2000);
-  assert.equal(out.facts.定期定額.約幾個月會到上限, undefined);
+  assert.equal(out.facts.定期定額.約幾個月扣完定期定額額度, undefined);
 });
 
 test("browser review sends the minimal schema and computes the same remainder", () => {
@@ -119,4 +119,24 @@ test("TBB passbook: Worker quote replaces the built price only when listed later
     const nextDay = applyLiveQuote(n, {close:3990, buy:3945, quote_date:"20261214", quote_time:"09:01:00"});
     [later, sameDay, older, swapped, nextDay, n.latest.trading_date, n.latest.prev_close].join(",")
   `), "true,3907|4035|3863|2026-12-11 10:20:09,false,false,true,2026-12-14,3928");
+});
+
+test("cap includes top-up cash: page and Worker split the cap the same way; invested counts top-ups", () => {
+  const run = sandbox();
+  const plan = {code:"TBBGOLD", budget:150000, extraCash:30000, extraEach:8000, extraUsed:1, invested:20000, monthly:5000};
+  const page = JSON.parse(run(`
+    SITE_DATA.targets = {...SITE_DATA.targets, TBBGOLD:{code:"TBBGOLD", latest:{close:3888, is_realtime:false}, chart:[]}};
+    const a = entryAmounts(${JSON.stringify(plan)}, 130000, 150000);
+    JSON.stringify({dcaCap:a.dcaCap, dcaLeft:a.dcaLeft, full:a.fullPeriods, rest:a.remainder, extraLeft:a.extraLeft, actual:a.extraActualEach})
+  `));
+  const site = {targets:{TBBGOLD:{display_name:"黃金存摺", latest:{close:3888}}}};
+  const worker = calcPositionPlan(site, plan);
+  // 每次加碼 2 公克 × 3,888 = 7,776；定期定額已扣 = 20,000 − 7,776 = 12,224；額度 120,000 − 12,224 = 107,776
+  assert.deepEqual(page, {dcaCap:120000, dcaLeft:107776, full:21, rest:2776, extraLeft:22224, actual:7776});
+  assert.equal(worker.定期定額.定期定額額度, page.dcaCap);
+  assert.equal(worker.定期定額.不超過上限的完整扣款期數, page.full);
+  assert.equal(worker.定期定額.剩餘預算, page.rest);
+  assert.equal(worker.加碼.還沒用的加碼現金, page.extraLeft);
+  const months = JSON.parse(run(`JSON.stringify(entryAmounts({code:"TBBGOLD", budget:150000, extraCash:30000, months:24}, 150000, 150000).each)`));
+  assert.equal(months, 5000); // (150000 − 30000) ÷ 24
 });

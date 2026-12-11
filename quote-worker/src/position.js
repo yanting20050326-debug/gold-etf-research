@@ -10,10 +10,11 @@ export const RISK_REF = {
   lev2: { y1: 58.2, max: 88.8 },
 };
 
-// 定期定額是計畫主體：客戶自訂每月扣款金額，每月一定執行；扣到上限就回顧計畫。
+// 定期定額是計畫主體：客戶自訂每月扣款金額，每月一定執行；扣完定期定額額度就回顧計畫。
+// 黃金上限已包含預留加碼現金：定期定額額度＝上限 − 預留加碼現金；「目前已投入」包含加碼。
 
 // 定期定額＋技術加碼（research/backtest_v6.py）：綜合冷熱分數 ≥ 65（偏冷）時加碼，
-// 次數不限、每次金額由客戶自訂（用到預留現金用完）；兩次至少隔 10 個已確認交易日（黃金存摺以牌價日期計）；加碼用客戶另外預留的現金，沒用到就留著。
+// 次數不限、每次金額由客戶自訂（用到預留現金用完）；兩次至少隔 10 個已確認交易日（黃金存摺以牌價日期計）；加碼現金從上限裡預留，沒用到就留著。
 // 回測：比「同次數隨機加碼」好（勝率約 61%），但整體報酬與全部定期定額差不多。
 export const EXTRA_RULE = { gapSessions: 10, coldScore: 65 };
 
@@ -85,29 +86,36 @@ export function calcPositionPlan(site, args) {
   if (invested > cap) result.超過上限 = round(invested - cap);
   result.上限全部投入時的最壞情境虧損 = { 一年最壞: round((cap * r.y1) / 100), 歷史最大跌幅: round((cap * r.max) / 100) };
 
-  const extraCash = positive(args?.extraCash) ?? 0;
+  const rawExtra = positive(args?.extraCash) ?? 0;
+  const extraCash = Math.min(rawExtra, cap);
+  if (rawExtra >= cap) result.加碼現金檢查 = "預留加碼現金不小於黃金上限，沒有錢可以定期定額；上限已包含加碼現金，請調低加碼現金";
+  const dcaCap = Math.max(0, cap - extraCash);
   const extraUsed = Math.max(0, Math.floor(Number(args?.extraUsed) || 0));
   const extraEach = positive(args?.extraEach) ?? 0;
+  const extraN = price > 0 && extraEach > 0 ? Math.max(1, Math.floor(extraEach / price)) : null;
+  const extraActual = extraN === null ? extraEach : round(extraN * price);
+  const extraSpent = extraCash > 0 ? extraUsed * extraActual : 0;
   // 定期定額：每月扣款由客戶自訂、固定不變；算「約幾個月會到上限」。沒填就不算。
   // 客戶可以填每月扣款或定期定額月數：只填月數時，每月扣款＝上限 ÷ 月數；兩個都填以每月扣款為準。
   const months = Math.floor(positive(args?.months) ?? 0);
   // 銀行按整數元扣款：由月數換算時無條件捨去到元，避免「顯示金額 × 期數」超過上限（例：20 萬 ÷ 63 期 → 3,174 元）。
-  const monthly = positive(args?.monthly) ?? (months ? Math.floor(cap / months) : null);
+  const monthly = positive(args?.monthly) ?? (months && dcaCap ? Math.floor(dcaCap / months) : null);
   if (monthly) {
-    const remaining = Math.max(0, cap - invested);
+    const remaining = Math.max(0, dcaCap - Math.max(0, invested - extraSpent));
     const full = Math.floor((remaining + 1e-8) / monthly);
     const rest = Math.max(0, remaining - full * monthly);
     const min = code === "TBBGOLD" ? 3000 : 0;
     const periodInfo = remaining <= 0
-      ? { 狀態: "已扣到上限，請回顧計畫" }
+      ? { 狀態: "定期定額額度已扣完，請回顧計畫" }
       : monthly < min
         ? { 狀態: "每期金額低於定期定額最低金額" }
         : rest < 1e-8
-          ? { 約幾個月會到上限: full }
+          ? { 約幾個月扣完定期定額額度: full }
           : { 不超過上限的完整扣款期數: full, 剩餘預算: round(rest, 2),
-              狀態: "下一筆完整扣款會超過上限",
+              狀態: "下一筆完整扣款會超過定期定額額度",
               ...(rest < min ? { 餘額限制: "剩餘預算低於每次定期定額最低金額，不計入期數" } : {}) };
     result.定期定額 = {
+      定期定額額度: round(dcaCap),
       ...(months && !positive(args?.monthly) ? { 定期定額月數: months } : {}),
       每月固定扣款: round(monthly),
       ...periodInfo,
@@ -122,12 +130,12 @@ export function calcPositionPlan(site, args) {
     result.定期定額 = "每月扣款金額未填";
   }
   if (extraCash > 0) {
-    // 加碼是額外的：用另外預留的現金，每次金額客戶自訂、次數不限；單筆下單（存摺整數公克、ETF 股數），附實際金額
-    const n = price > 0 && extraEach > 0 ? Math.max(1, Math.floor(extraEach / price)) : null;
-    const actual = n === null ? extraEach : round(n * price);
-    const left = Math.max(0, extraCash - extraUsed * actual);
+    // 加碼現金從上限裡預留，每次金額客戶自訂、次數不限；單筆下單（存摺整數公克、ETF 股數），附實際金額
+    const n = extraN;
+    const actual = extraActual;
+    const left = Math.max(0, extraCash - extraSpent);
     result.加碼 = {
-      預留加碼現金: extraCash,
+      預留加碼現金_包含在上限內: extraCash,
       ...(!extraEach
         ? { 每次加碼金額: "未填" }
         : n === null
@@ -142,9 +150,8 @@ export function calcPositionPlan(site, args) {
       還沒用的加碼現金: round(left),
       ...(actual > 0 ? { 還可以加碼約幾次: Math.floor((left + 1e-8) / actual) } : {}),
       條件: "綜合冷熱分數 ≥ 65（偏冷）；次數不限，兩次至少隔 10 個已確認交易日（黃金存摺以牌價日期計）；沒用到的現金就留著",
-      說明: "加碼是額外的單筆下單，不影響每月定期定額",
+      說明: "加碼是單筆下單，用上限裡預留的現金，不影響每月定期定額；目前已投入包含加碼",
     };
-    result.上限加加碼現金全部投入時的最壞情境虧損 = { 一年最壞: round(((cap + extraCash) * r.y1) / 100), 歷史最大跌幅: round(((cap + extraCash) * r.max) / 100) };
     const sig = extraSignal(target, args?.lastExtraDate, extraUsed);
     if (sig) result.加碼條件現況 = { ...sig, 說明: sig.加碼條件成立 ? "加碼條件目前成立" : "加碼條件目前不成立" };
   }

@@ -383,13 +383,13 @@ test("calcPositionPlan：由可接受虧損算出兩種上限；沒填每月扣�
 test("calcPositionPlan：客戶自訂每月扣款，算約幾個月到上限；已投入只影響月數；超過上限會標出", () => {
   const plan = calcPositionPlan(site(), { code: "TBBGOLD", budget: 120000, invested: 30000, monthly: 5000 });
   assert.equal(plan.定期定額.每月固定扣款, 5000);
-  assert.equal(plan.定期定額.約幾個月會到上限, 18); // (120000 − 30000) ÷ 5000
+  assert.equal(plan.定期定額.約幾個月扣完定期定額額度, 18); // (120000 − 30000) ÷ 5000
   assert.equal(plan.定期定額.每月約公克, 1.21); // 5000 ÷ 4131，含小數
   assert.deepEqual(plan.上限全部投入時的最壞情境虧損, { 一年最壞: 34920, 歷史最大跌幅: 53280 });
   assert.match(calcPositionPlan(site(), { code: "TBBGOLD", budget: 120000, monthly: 2000 }).定期定額.低於定期定額最低金額, /3,000/);
   const over = calcPositionPlan(site(), { code: "TBBGOLD", budget: 50000, invested: 80000, monthly: 5000 });
   assert.equal(over.超過上限, 30000);
-  assert.match(over.定期定額.狀態, /已扣到上限/);
+  assert.match(over.定期定額.狀態, /已扣完/);
 });
 
 test("calcPositionPlan：加碼次數不限、每次金額客戶自訂；存摺整數公克、ETF 股數，附實際金額與還可加碼幾次", () => {
@@ -401,7 +401,12 @@ test("calcPositionPlan：加碼次數不限、每次金額客戶自訂；存摺�
   assert.equal(plan.加碼.還可以加碼約幾次, 3);
   assert.equal(plan.加碼.最多次數, undefined);
   assert.equal(calcPositionPlan(site(), { code: "TBBGOLD", budget: 120000, extraCash: 36000, extraEach: 12000, extraUsed: 5 }).加碼.還可以加碼約幾次, 0);
-  assert.deepEqual(plan.上限加加碼現金全部投入時的最壞情境虧損, { 一年最壞: 45396, 歷史最大跌幅: 69264 });
+  // 上限已包含加碼現金：定期定額額度 = 120000 − 36000；最壞情境只看上限
+  assert.equal(plan.定期定額.定期定額額度, 84000);
+  assert.equal(plan.加碼.預留加碼現金_包含在上限內, 36000);
+  assert.deepEqual(plan.上限全部投入時的最壞情境虧損, { 一年最壞: 34920, 歷史最大跌幅: 53280 });
+  assert.equal(plan.上限加加碼現金全部投入時的最壞情境虧損, undefined);
+  assert.match(calcPositionPlan(site(), { code: "TBBGOLD", budget: 30000, extraCash: 30000, monthly: 3000 }).加碼現金檢查, /不小於黃金上限/);
   assert.equal(calcPositionPlan(site(), { code: "00635U", budget: 120000, extraCash: 36000, extraEach: 12000 }).加碼.每次加碼股數, 303);
 });
 
@@ -410,7 +415,7 @@ test("planToolRun：解析可接受虧損、上限、每月扣款與預留加碼
   assert.deepEqual(loss.args, { code: "TBBGOLD", lossAmount: 30000 });
   const run = planToolRun([{ role: "user", content: "我上限 12 萬，每月扣 5000，另外留 3 萬跌的時候加碼，要多久？" }], "TBBGOLD", site());
   assert.deepEqual(run.args, { code: "TBBGOLD", budget: 120000, monthly: 5000, extraCash: 30000 });
-  assert.equal(run.result.定期定額.約幾個月會到上限, 24);
+  assert.equal(run.result.定期定額.約幾個月扣完定期定額額度, 18); // (120000 − 30000) ÷ 5000
   const cn = planToolRun([{ role: "user", content: "上限 10 萬，每個月定期定額三千，怎麼分批？" }], "TBBGOLD", site());
   assert.equal(cn.args.monthly, 3000);
 });
