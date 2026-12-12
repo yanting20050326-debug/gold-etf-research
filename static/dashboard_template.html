@@ -241,8 +241,13 @@
   .bt-take { font-size: 14.5px; line-height: 1.7; margin-top: 10px; }
   .plan-review-text { white-space: pre-wrap; font-size: 14.5px; line-height: 1.75; background: var(--cream-2); border-radius: 8px; padding: 10px 14px; }
   .plan .ai-filled { border-color: #e0a800 !important; box-shadow: 0 0 0 3px #fde9a6; }
-  .plan-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(330px, 100%), 1fr)); gap: 14px; }
+  .plan-grid { display: grid; grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr); gap: 14px; }
+  @media (max-width: 860px) { .plan-grid { grid-template-columns: minmax(0, 1fr); } }
   .plan-step { background: #fff; border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px; display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+  .plan-step.wide { grid-column: 1 / -1; }
+  .plan-split { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(330px, 100%), 1fr)); gap: 14px 28px; }
+  .plan-split > div { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+  .plan-step h4 { font-size: 14.5px; margin: 0; }
   .plan-step h3 { font-size: 16px; display: flex; align-items: center; gap: 8px; margin: 0; }
   .plan-step h3 .no { display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px; border-radius: 999px; background: var(--brand); color: #fff; font-size: 13px; }
   .plan-step .lead { font-size: 13px; color: var(--text-soft); margin-top: -4px; }
@@ -1537,7 +1542,7 @@ function renderTarget(code) {
 // ---- 我的黃金購買計畫 -------------------------------------------------------
 //
 // 「看懂再出手，計畫陪你走」：不是只提醒有風險，而是陪使用者寫下一份可變動的購買計畫：
-// 購買目的、投入邊界、行動條件、下跌情境、檢視時間。表單只建一次（不跟著每 15 秒重畫），
+// 購買目的、投入邊界（含下跌情境）、定期定額與加碼、檢視時間。表單只建一次（不跟著每 15 秒重畫），
 // 跟價格有關的數字（觸發價、下跌時的價位）由 updatePlanOutputs() 跟著即時價更新。
 // 一般儲存只在瀏覽器；AI 功能另行傳送必要欄位。
 
@@ -1606,7 +1611,7 @@ function loadPlan() {
         saved.monthly = String(Math.round(planNum(saved.budget) / (saved.entry === "m6" ? 6 : 12)));
       }
       delete saved.entry;
-      // 第 3 步的「超過上限」「虧損超過」已併入第 5 步：沿用舊計畫的勾選
+      // 第 3 步的「超過上限」「虧損超過」已併入檢視時間：沿用舊計畫的勾選
       if (saved.conditions) {
         saved.triggers = Object.assign({}, saved.triggers);
         if (saved.triggers.overCap === undefined && saved.conditions.overCap !== undefined) saved.triggers.overCap = saved.conditions.overCap;
@@ -1930,10 +1935,18 @@ function renderPlan(planOverride) {
   s1.appendChild(planField("備註", planText("purposeNote", "例如：五年後的教育基金"), "選填"));
   PLAN_UI.purposeWarn = el("div", { className: "plan-warn" });
   s1.appendChild(PLAN_UI.purposeWarn);
+  s1.classList.add("wide");
   grid.appendChild(s1);
 
-  // 2. 投入邊界：先決定上限
-  const s2 = planStep(2, "投入邊界", "先決定最多能接受虧多少錢，再用黃金的歷史最壞跌幅算出上限。");
+  // 2. 投入邊界：左邊決定上限，右邊直接看這個上限下跌時會虧多少
+  const s2 = planStep(2, "投入邊界", "先決定最多能接受虧多少錢，用黃金的歷史最壞跌幅算出上限，再看這個上限在下跌時可能虧多少。");
+  s2.classList.add("wide");
+  const split = el("div", { className: "plan-split" });
+  const s2a = el("div", {});
+  const s2b = el("div", {});
+  split.appendChild(s2a);
+  split.appendChild(s2b);
+  s2.appendChild(split);
   const targetSelect = el("select", {});
   PLAN_CODES.forEach((code) => {
     const t = SITE_DATA.targets[code];
@@ -1945,17 +1958,25 @@ function renderPlan(planOverride) {
     renderPlan(PLAN);
   });
   markAiFilled(targetSelect, "code");
-  s2.appendChild(planField("買哪一個", targetSelect, "國際金價無法在台灣直接買賣，所以只列存摺與 ETF。"));
+  s2a.appendChild(planField("買哪一個", targetSelect, "國際金價無法在台灣直接買賣，所以只列存摺與 ETF。"));
   const r2 = el("div", { className: "plan-row" });
   r2.appendChild(planField("最多能接受虧多少錢（元）", planNumber("lossAmount", "例如 30000"), "跌到這個金額就會睡不著的數字"));
   r2.appendChild(planField("目前已投入（元）", planNumber("invested", "還沒買就留空"), "只存在這台裝置"));
-  s2.appendChild(r2);
+  s2a.appendChild(r2);
   PLAN_UI.capOut = el("div", { className: "plan-out" });
-  s2.appendChild(PLAN_UI.capOut);
+  s2a.appendChild(PLAN_UI.capOut);
   PLAN_UI.budgetInput = planNumber("budget", "按上面的建議填入，或自己填");
-  s2.appendChild(planField("我的黃金上限（元）", PLAN_UI.budgetInput, "這份計畫最多放在黃金的錢"));
+  s2a.appendChild(planField("我的黃金上限（元）", PLAN_UI.budgetInput, "這份計畫最多放在黃金的錢"));
   PLAN_UI.budgetOut = el("div", { className: "plan-out" });
-  s2.appendChild(PLAN_UI.budgetOut);
+  s2a.appendChild(PLAN_UI.budgetOut);
+  s2b.appendChild(el("h4", { textContent: "下跌情境：上限全部投入時，可能虧多少" }));
+  PLAN_UI.dropTable = el("table", { className: "plan-table" });
+  s2b.appendChild(PLAN_UI.dropTable);
+  PLAN_UI.dropNote = el("p", { className: "note" });
+  s2b.appendChild(PLAN_UI.dropNote);
+  s2b.appendChild(planField("持有期間會用到這筆錢嗎", planSelect(PLAN_NEED_MONEY, "needMoney")));
+  PLAN_UI.moneyWarn = el("div", { className: "plan-warn" });
+  s2b.appendChild(PLAN_UI.moneyWarn);
   grid.appendChild(s2);
 
   // 3. 進場方式
@@ -1976,19 +1997,8 @@ function renderPlan(planOverride) {
   s3.appendChild(planField("我自己的規則", planText("customCondition", "例如：金價創新高時不追買"), "選填"));
   grid.appendChild(s3);
 
-  // 4. 下跌情境
-  const s4 = planStep(4, "下跌情境", "上限全部投入時，金價下跌可能虧多少，會不會影響這筆錢的用途。");
-  s4.appendChild(planField("持有期間會用到這筆錢嗎", planSelect(PLAN_NEED_MONEY, "needMoney")));
-  PLAN_UI.dropTable = el("table", { className: "plan-table" });
-  s4.appendChild(PLAN_UI.dropTable);
-  PLAN_UI.dropNote = el("p", { className: "note" });
-  s4.appendChild(PLAN_UI.dropNote);
-  PLAN_UI.moneyWarn = el("div", { className: "plan-warn" });
-  s4.appendChild(PLAN_UI.moneyWarn);
-  grid.appendChild(s4);
-
-  // 5. 檢視時間
-  const s5 = planStep(5, "檢視時間", "何時回顧，哪些情況出現時要重新檢視計畫。");
+  // 4. 檢視時間
+  const s5 = planStep(4, "檢視時間", "何時回顧，哪些情況出現時要重新檢視計畫。");
   const r5 = el("div", { className: "plan-row" });
   const every = el("select", {});
   PLAN_REVIEW_EVERY.forEach((item) => every.appendChild(el("option", { value: item[0], textContent: item[1] })));
@@ -2203,7 +2213,7 @@ function updatePlanOutputs() {
   PLAN_UI.triggerLabels.loss.textContent = "虧損超過我能接受的" + (loss ? " " + money(loss) : "金額");
   PLAN_UI.triggerLabels.overCap.textContent = "黃金市值超過我的上限" + (cap ? " " + money(cap) : "");
 
-  // 4. 下跌情境
+  // 下跌情境（第 2 步右側）
   // 上限已包含加碼現金：全部投入時就是上限
   const base = cap || 100000;
   const table = PLAN_UI.dropTable;
@@ -2244,17 +2254,17 @@ function updatePlanOutputs() {
       (caps ? "（建議上限：一年最壞 " + money(caps.y1) + "／歷史最大跌幅 " + money(caps.max) + "）" : "") +
       "；我的上限 " + (budget ? money(budget) : "（未填）") + "；目前已投入 " + money(invested) + "。"
   );
-  lines.push("3. 定期定額與加碼：");
-  (PLAN_UI.entryLines || []).forEach((line) => lines.push("   ・" + line));
-  if (PLAN.customCondition) lines.push("・" + PLAN.customCondition);
   lines.push(
-    "4. 下跌情境：以目前 " + fmtPrice(price, target) + unit + "、" + (cap ? "上限 " + money(cap) : "每 10 萬元") + "估算，" +
+    "   ・下跌情境：以目前 " + fmtPrice(price, target) + unit + "、" + (cap ? "上限 " + money(cap) : "每 10 萬元") + "估算，" +
       planDrops(PLAN.code).map((d) => "跌 " + d[0] + "%" + d[1] + "約虧 " + money((base * d[0]) / 100)).join("、") + "。" +
       "持有期間" + optionLabel(PLAN_NEED_MONEY, PLAN.needMoney) + "這筆錢。"
   );
+  lines.push("3. 定期定額與加碼：");
+  (PLAN_UI.entryLines || []).forEach((line) => lines.push("   ・" + line));
+  if (PLAN.customCondition) lines.push("   ・" + PLAN.customCondition);
   const chosenTriggers = PLAN_TRIGGERS.filter((item) => PLAN.triggers[item[0]]).map((item) => PLAN_UI.triggerLabels[item[0]].textContent);
   lines.push(
-    "5. 檢視時間：" + optionLabel(PLAN_REVIEW_EVERY, PLAN.reviewEvery) + "回顧一次，下次 " + (PLAN.nextReview || "（未填）") + "。" +
+    "4. 檢視時間：" + optionLabel(PLAN_REVIEW_EVERY, PLAN.reviewEvery) + "回顧一次，下次 " + (PLAN.nextReview || "（未填）") + "。" +
       (chosenTriggers.length ? "遇到以下情況就重新檢視整份計畫：" + chosenTriggers.join("、") + "。" : "")
   );
   lines.push("");
