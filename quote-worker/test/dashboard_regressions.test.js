@@ -169,3 +169,13 @@ test("a live quote without its own previous close keeps the reference price for 
     [a, keep, b, t.latest.prev_close, Math.round(priceInfo(t).pct * 100) / 100].join(",")
   `), "true,3801.8,true,3801.8,-3.41");
 });
+
+test("old plans: step-3 conditions move into the step-5 review triggers and keep the user's choices", () => {
+  const run = sandbox();
+  assert.equal(run(`
+    const load = (saved) => { localStorage.getItem = () => JSON.stringify(saved); const p = loadPlan(); return [p.triggers.overCap, p.triggers.loss, p.conditions === undefined].join("/"); };
+    [load({conditions:{keepSchedule:true, overCap:false, lossLimit:true}, triggers:{income:true, loss:false}}),
+     load({conditions:{overCap:true, lossLimit:false}, triggers:{loss:false}}),
+     load({triggers:{overCap:false, loss:true}})].join(",")
+  `), "false/true/true,true/false/true,false/true/true");
+});

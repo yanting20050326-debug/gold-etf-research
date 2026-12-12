@@ -1556,7 +1556,8 @@ const PLAN_TRIGGERS = [
   ["income", "收入或工作有變動"],
   ["spending", "接下來有大筆支出（買房、學費、醫療）"],
   ["goal", "購買目的或持有期間改變"],
-  ["loss", "虧損超過我能接受的上限"],
+  ["loss", "虧損超過我能接受的金額"],
+  ["overCap", "黃金市值超過我的上限"],
   ["family", "家庭狀況改變（結婚、生子、照顧家人）"],
 ];
 // 下跌情境：10%、20%，加上這個標的的兩個歷史最壞跌幅。
@@ -1584,12 +1585,11 @@ function planDefaults() {
     extraEach: "",
     extraUsed: "0",
     lastExtraDate: "",
-    conditions: { keepSchedule: true, overCap: true, lossLimit: true },
     customCondition: "",
     needMoney: "no",
     reviewEvery: "quarter",
     nextReview: addMonthsIso(new Date(), 3),
-    triggers: { income: true, spending: true, goal: true, loss: true, family: false },
+    triggers: { income: true, spending: true, goal: true, loss: true, overCap: true, family: false },
     updatedAt: null,
   };
 }
@@ -1606,12 +1606,18 @@ function loadPlan() {
         saved.monthly = String(Math.round(planNum(saved.budget) / (saved.entry === "m6" ? 6 : 12)));
       }
       delete saved.entry;
+      // 第 3 步的「超過上限」「虧損超過」已併入第 5 步：沿用舊計畫的勾選
+      if (saved.conditions) {
+        saved.triggers = Object.assign({}, saved.triggers);
+        if (saved.triggers.overCap === undefined && saved.conditions.overCap !== undefined) saved.triggers.overCap = saved.conditions.overCap;
+        if (saved.conditions.lossLimit) saved.triggers.loss = true;
+        delete saved.conditions;
+      }
       // 舊版計畫（v1）存的是「總預算＋可接受虧損 %」，換算成可接受虧損金額。
       if (!saved.lossAmount && planNum(saved.budget) && planNum(saved.maxLossPct)) {
         saved.lossAmount = String(Math.round((planNum(saved.budget) * planNum(saved.maxLossPct)) / 100));
       }
       return Object.assign(base, saved, {
-        conditions: Object.assign(base.conditions, saved.conditions || {}),
         triggers: Object.assign(base.triggers, saved.triggers || {}),
         code: PLAN_CODES.indexOf(saved.code) >= 0 ? saved.code : base.code,
       });
@@ -1967,14 +1973,6 @@ function renderPlan(planOverride) {
   s3.appendChild(r3);
   PLAN_UI.entryOut = el("div", { className: "plan-out" });
   s3.appendChild(PLAN_UI.entryOut);
-  const checks = el("div", { className: "plan-checks" });
-  PLAN_UI.condKeepSchedule = el("span", { textContent: "每月定期定額照常扣款，不因為漲跌而暫停" });
-  PLAN_UI.condOverCap = el("span", { textContent: "黃金超過上限時，回顧時考慮調回上限" });
-  PLAN_UI.condLossLimit = el("span", {});
-  checks.appendChild(planCheck("conditions", "keepSchedule", PLAN_UI.condKeepSchedule));
-  checks.appendChild(planCheck("conditions", "overCap", PLAN_UI.condOverCap));
-  checks.appendChild(planCheck("conditions", "lossLimit", PLAN_UI.condLossLimit));
-  s3.appendChild(checks);
   s3.appendChild(planField("我自己的規則", planText("customCondition", "例如：金價創新高時不追買"), "選填"));
   grid.appendChild(s3);
 
@@ -1990,7 +1988,7 @@ function renderPlan(planOverride) {
   grid.appendChild(s4);
 
   // 5. 檢視時間
-  const s5 = planStep(5, "檢視時間", "何時回顧，哪些個人情況改變時需要重設計畫。");
+  const s5 = planStep(5, "檢視時間", "何時回顧，哪些情況出現時要重新檢視計畫。");
   const r5 = el("div", { className: "plan-row" });
   const every = el("select", {});
   PLAN_REVIEW_EVERY.forEach((item) => every.appendChild(el("option", { value: item[0], textContent: item[1] })));
@@ -2008,9 +2006,13 @@ function renderPlan(planOverride) {
   r5.appendChild(planField("多久回顧一次", every));
   r5.appendChild(planField("下次回顧日", nextDate));
   s5.appendChild(r5);
-  s5.appendChild(el("p", { className: "plan-field", textContent: "遇到這些情況就重設計畫：" }));
+  s5.appendChild(el("p", { className: "plan-field", textContent: "遇到這些情況就重新檢視整份計畫：" }));
   const triggers = el("div", { className: "plan-checks" });
-  PLAN_TRIGGERS.forEach((item) => triggers.appendChild(planCheck("triggers", item[0], el("span", { textContent: item[1] }))));
+  PLAN_UI.triggerLabels = {};
+  PLAN_TRIGGERS.forEach((item) => {
+    PLAN_UI.triggerLabels[item[0]] = el("span", { textContent: item[1] });
+    triggers.appendChild(planCheck("triggers", item[0], PLAN_UI.triggerLabels[item[0]]));
+  });
   s5.appendChild(triggers);
   grid.appendChild(s5);
 
@@ -2198,7 +2200,8 @@ function updatePlanOutputs() {
     if (isTbb) out.appendChild(el("small", { className: "plan-note", textContent: TBB_DCA_NOTE }));
   }
   PLAN_UI.entryLines = entryWarnings.concat(entryLines);
-  PLAN_UI.condLossLimit.textContent = loss ? "虧損超過我能接受的 " + money(loss) + " 時，重新檢視整份計畫" : "虧損超過我能接受的金額時，重新檢視整份計畫";
+  PLAN_UI.triggerLabels.loss.textContent = "虧損超過我能接受的" + (loss ? " " + money(loss) : "金額");
+  PLAN_UI.triggerLabels.overCap.textContent = "黃金市值超過我的上限" + (cap ? " " + money(cap) : "");
 
   // 4. 下跌情境
   // 上限已包含加碼現金：全部投入時就是上限
@@ -2243,19 +2246,16 @@ function updatePlanOutputs() {
   );
   lines.push("3. 定期定額與加碼：");
   (PLAN_UI.entryLines || []).forEach((line) => lines.push("   ・" + line));
-  if (PLAN.conditions.keepSchedule) lines.push("・" + PLAN_UI.condKeepSchedule.textContent);
-  if (PLAN.conditions.overCap) lines.push("・" + PLAN_UI.condOverCap.textContent);
-  if (PLAN.conditions.lossLimit) lines.push("・" + PLAN_UI.condLossLimit.textContent);
   if (PLAN.customCondition) lines.push("・" + PLAN.customCondition);
   lines.push(
     "4. 下跌情境：以目前 " + fmtPrice(price, target) + unit + "、" + (cap ? "上限 " + money(cap) : "每 10 萬元") + "估算，" +
       planDrops(PLAN.code).map((d) => "跌 " + d[0] + "%" + d[1] + "約虧 " + money((base * d[0]) / 100)).join("、") + "。" +
       "持有期間" + optionLabel(PLAN_NEED_MONEY, PLAN.needMoney) + "這筆錢。"
   );
-  const chosenTriggers = PLAN_TRIGGERS.filter((item) => PLAN.triggers[item[0]]).map((item) => item[1]);
+  const chosenTriggers = PLAN_TRIGGERS.filter((item) => PLAN.triggers[item[0]]).map((item) => PLAN_UI.triggerLabels[item[0]].textContent);
   lines.push(
     "5. 檢視時間：" + optionLabel(PLAN_REVIEW_EVERY, PLAN.reviewEvery) + "回顧一次，下次 " + (PLAN.nextReview || "（未填）") + "。" +
-      (chosenTriggers.length ? "遇到以下情況就重設計畫：" + chosenTriggers.join("、") + "。" : "")
+      (chosenTriggers.length ? "遇到以下情況就重新檢視整份計畫：" + chosenTriggers.join("、") + "。" : "")
   );
   lines.push("");
   lines.push("這份計畫依金羅盤 " + (SITE_DATA.generated_at || "").slice(0, 10) + " 的資料試算，僅供個人規劃參考，不構成投資建議。");
