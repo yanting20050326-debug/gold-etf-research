@@ -247,6 +247,7 @@
   .plan-step.wide { grid-column: 1 / -1; }
   .plan-split { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(330px, 100%), 1fr)); gap: 14px 28px; }
   .plan-split > div { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+  @media (min-width: 861px) { .plan-split .plan-table td { padding-top: 16px; padding-bottom: 16px; } }
   .plan-step h4 { font-size: 14.5px; margin: 0; }
   .plan-step h3 { font-size: 16px; display: flex; align-items: center; gap: 8px; margin: 0; }
   .plan-step h3 .no { display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px; border-radius: 999px; background: var(--brand); color: #fff; font-size: 13px; }
@@ -1555,7 +1556,6 @@ const PLAN_PURPOSES = [
   ["other", "其他（寫在備註）"],
 ];
 const PLAN_HORIZONS = [["lt1", "1 年內"], ["1to3", "1～3 年"], ["3to5", "3～5 年"], ["gt5", "5 年以上"]];
-const PLAN_NEED_MONEY = [["no", "不會用到"], ["maybe", "可能會用到"], ["yes", "一定會用到"]];
 const PLAN_REVIEW_EVERY = [["month", "每個月", 1], ["quarter", "每季", 3], ["half", "每半年", 6]];
 const PLAN_TRIGGERS = [
   ["income", "收入或工作有變動"],
@@ -1591,7 +1591,6 @@ function planDefaults() {
     extraUsed: "0",
     lastExtraDate: "",
     customCondition: "",
-    needMoney: "no",
     reviewEvery: "quarter",
     nextReview: addMonthsIso(new Date(), 3),
     triggers: { income: true, spending: true, goal: true, loss: true, overCap: true, family: false },
@@ -1611,6 +1610,7 @@ function loadPlan() {
         saved.monthly = String(Math.round(planNum(saved.budget) / (saved.entry === "m6" ? 6 : 12)));
       }
       delete saved.entry;
+      delete saved.needMoney; // 「持有期間會用到這筆錢嗎」已移除
       // 第 3 步的「超過上限」「虧損超過」已併入檢視時間：沿用舊計畫的勾選
       if (saved.conditions) {
         saved.triggers = Object.assign({}, saved.triggers);
@@ -1717,7 +1717,7 @@ const PLAN_AI = { text: "", busy: false, message: "", tone: "", filled: [] };
 const PLAN_FIELD_LABELS = {
   purpose: "為什麼買", horizon: "預計持有多久", purposeNote: "備註", code: "買哪一個",
   lossAmount: "最多能接受虧多少錢", budget: "黃金上限", invested: "目前已投入", monthly: "每月扣款金額", months: "定期定額月數", extraCash: "預留加碼現金",
-  needMoney: "持有期間會用到這筆錢嗎", reviewEvery: "多久回顧一次", customCondition: "我自己的規則",
+  reviewEvery: "多久回顧一次", customCondition: "我自己的規則",
 };
 
 function planDraftUrl() {
@@ -1776,7 +1776,7 @@ function renderPlanReviewBox() {
 
 function reviewFields(plan) {
   const allowed = ["code", "purpose", "horizon", "budget", "invested", "lossAmount", "monthly", "months",
-    "extraCash", "extraEach", "extraUsed", "lastExtraDate", "needMoney", "reviewEvery", "nextReview"];
+    "extraCash", "extraEach", "extraUsed", "lastExtraDate", "reviewEvery", "nextReview"];
   return Object.fromEntries(allowed.map(field => [field, plan[field]]));
 }
 
@@ -1974,9 +1974,6 @@ function renderPlan(planOverride) {
   s2b.appendChild(PLAN_UI.dropTable);
   PLAN_UI.dropNote = el("p", { className: "note" });
   s2b.appendChild(PLAN_UI.dropNote);
-  s2b.appendChild(planField("持有期間會用到這筆錢嗎", planSelect(PLAN_NEED_MONEY, "needMoney")));
-  PLAN_UI.moneyWarn = el("div", { className: "plan-warn" });
-  s2b.appendChild(PLAN_UI.moneyWarn);
   grid.appendChild(s2);
 
   // 3. 進場方式
@@ -2236,12 +2233,6 @@ function updatePlanOutputs() {
   PLAN_UI.dropNote.textContent =
     "以目前價格、上限（已包含加碼現金）全部投入估算；分批買進的平均成本會不同。最壞跌幅來自" + RISK_REF.source + "，未來可能更深。" +
     (PLAN.code === "00708L" ? "00708L 是 2 倍槓桿，最壞跌幅用 2 倍粗估（每日重設，實際會偏離）。" : "");
-  const moneyWarnings = [];
-  if (PLAN.needMoney !== "no") {
-    moneyWarnings.push("持有期間" + (PLAN.needMoney === "yes" ? "一定" : "可能") + "會用到這筆錢：下跌時可能被迫在低點賣出。建議把會用到的部分移出上限，只用短期內不會動用的錢。");
-  }
-  PLAN_UI.moneyWarn.textContent = moneyWarnings.join(" ");
-  PLAN_UI.moneyWarn.hidden = moneyWarnings.length === 0;
 
   // 摘要
   const lines = [];
@@ -2256,8 +2247,7 @@ function updatePlanOutputs() {
   );
   lines.push(
     "   ・下跌情境：以目前 " + fmtPrice(price, target) + unit + "、" + (cap ? "上限 " + money(cap) : "每 10 萬元") + "估算，" +
-      planDrops(PLAN.code).map((d) => "跌 " + d[0] + "%" + d[1] + "約虧 " + money((base * d[0]) / 100)).join("、") + "。" +
-      "持有期間" + optionLabel(PLAN_NEED_MONEY, PLAN.needMoney) + "這筆錢。"
+      planDrops(PLAN.code).map((d) => "跌 " + d[0] + "%" + d[1] + "約虧 " + money((base * d[0]) / 100)).join("、") + "。"
   );
   lines.push("3. 定期定額與加碼：");
   (PLAN_UI.entryLines || []).forEach((line) => lines.push("   ・" + line));

@@ -10,7 +10,6 @@ const TRADABLE = ["TBBGOLD", "00635U", "00708L"];
 const HORIZON_LABEL = { lt1: "1 年內", "1to3": "1～3 年", "3to5": "3～5 年", gt5: "5 年以上" };
 const PURPOSE_LABEL = { preserve: "長期保值、分散資產", goal: "為特定目標存錢", swing: "參與金價漲跌", other: "其他" };
 const REVIEW_LABEL = { month: "每個月", quarter: "每季", half: "每半年" };
-const NEED_MONEY_LABEL = { no: "不會用到", maybe: "可能會用到", yes: "一定會用到" };
 
 const round = (value, digits = 0) => {
   const f = 10 ** digits;
@@ -98,7 +97,6 @@ export function computePlanFacts(site, plan, todayIso) {
   } else {
     facts.黃金上限 = "未填（先填可接受虧損，網站會算出建議上限）";
   }
-  facts.持有期間會用到這筆錢 = NEED_MONEY_LABEL[plan.needMoney] ?? "未填";
 
   facts.回顧 = { 頻率: REVIEW_LABEL[plan.reviewEvery] ?? "未填" };
   if (plan.nextReview) {
@@ -109,7 +107,6 @@ export function computePlanFacts(site, plan, todayIso) {
 
   const reminders = [];
   if (plan.code === "00708L" && plan.horizon && plan.horizon !== "lt1") reminders.push("00708L 是 2 倍槓桿、每日重設，長期持有會偏離金價走勢");
-  if (plan.needMoney === "yes" || plan.needMoney === "maybe") reminders.push("持有期間可能用到這筆錢，下跌時可能被迫在低點賣出");
   if (facts.超過上限) reminders.push("目前已投入超過你設定的黃金上限");
   if (facts.回顧.距今天數 !== undefined && facts.回顧.距今天數 <= 0) reminders.push("已經到了回顧日，該重新檢視計畫");
   if (reminders.length) facts.提醒 = reminders;

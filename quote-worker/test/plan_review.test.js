@@ -22,7 +22,7 @@ function site(close = 4131, priorLow = { price: 4092, days_ago: 93 }) {
   };
 }
 
-const PLAN = { code: "TBBGOLD", purpose: "goal", horizon: "3to5", lossAmount: 30000, invested: 40000, entry: "m12", needMoney: "no", reviewEvery: "quarter", nextReview: "2027-02-28" };
+const PLAN = { code: "TBBGOLD", purpose: "goal", horizon: "3to5", lossAmount: 30000, invested: 40000, entry: "m12", reviewEvery: "quarter", nextReview: "2027-02-28" };
 
 test("validatePlanReviewRequest：標的必須可交易；其他欄位沿用計畫草稿的驗證，非法值被丟掉", () => {
   assert.equal(validatePlanReviewRequest({ plan: { ...PLAN, code: "GCF" } }).error, "bad_request");
@@ -38,12 +38,12 @@ test("validatePlanReviewRequest：標的必須可交易；其他欄位沿用計�
 });
 
 
-test("computePlanFacts：自設上限高於建議、已投入超過上限、回顧日已過、會用到這筆錢時加上說明與提醒", () => {
-  const facts = computePlanFacts(site(), { ...PLAN, budget: 50000, lossAmount: 5000, invested: 60000, needMoney: "yes", nextReview: "2026-11-01" }, "2026-11-28");
+test("computePlanFacts：自設上限高於建議、已投入超過上限、回顧日已過時加上說明與提醒", () => {
+  const facts = computePlanFacts(site(), { ...PLAN, budget: 50000, lossAmount: 5000, invested: 60000, nextReview: "2026-11-01" }, "2026-11-28");
   assert.equal(facts.黃金上限, 50000);
   assert.equal(facts.超過上限, 10000);
   assert.match(facts.上限檢查, /高於/);
-  assert.equal(facts.提醒.length, 3);
+  assert.equal(facts.提醒.length, 2);
   assert.ok(facts.提醒.some((r) => r.includes("回顧日")));
 });
 

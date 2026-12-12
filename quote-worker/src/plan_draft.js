@@ -9,7 +9,6 @@ export const PLAN_ENUMS = {
   purpose: ["preserve", "goal", "swing", "other"],
   horizon: ["lt1", "1to3", "3to5", "gt5"],
   code: ["TBBGOLD", "00635U", "00708L"],
-  needMoney: ["no", "maybe", "yes"],
   reviewEvery: ["month", "quarter", "half"],
 };
 
@@ -43,14 +42,13 @@ export function buildPlanDraftPrompt() {
 - invested：目前已經買了多少（新台幣元）。
 - monthly：每月定期定額扣款金額（新台幣元），例如「每月扣 5000」→5000；沒說→null。
 - months：定期定額要扣幾個月（整數），例如「扣兩年」→24、「18 個月」→18；沒說→null。
-- needMoney：持有期間「提前」動用這筆錢的可能。no＝明說是閒錢、不會動用；maybe＝說可能會提前用到；yes＝說持有期間內（例如半年內）就會用到。目標到期時才要用的錢（例如五年後的教育基金）不算提前動用；沒明說就填 null。
 - reviewEvery：多久回顧一次。month＝每月；quarter＝每季、三個月；half＝半年。
 - extraCash：使用者明說要從黃金上限裡預留、偏冷時才用來加碼的現金（新台幣元），例如「另外留 3 萬跌的時候加碼」→30000；沒說→null。網站會以「上限 − 每月扣款 × 月數」為準，不要自己推算。
 - extraEach：每次加碼多少錢（新台幣元），例如「每次加碼 1 萬」→10000；沒說→null。
 - customCondition：使用者說的其他自訂規則，40 字內，例如「金價創新高時不追買」；已經放進其他欄位的內容不要重複寫；沒有就 null。
 
 輸出格式（鍵名固定，值可以是 null）：
-{"purpose":null,"horizon":null,"purposeNote":null,"code":null,"lossAmount":null,"budget":null,"maxLossPct":null,"invested":null,"monthly":null,"months":null,"extraCash":null,"extraEach":null,"needMoney":null,"reviewEvery":null,"customCondition":null}`;
+{"purpose":null,"horizon":null,"purposeNote":null,"code":null,"lossAmount":null,"budget":null,"maxLossPct":null,"invested":null,"monthly":null,"months":null,"extraCash":null,"extraEach":null,"reviewEvery":null,"customCondition":null}`;
 }
 
 function toNumber(value) {

@@ -25,11 +25,11 @@ test("sanitizePlanDraft：選項只收清單內的值，其他鍵一律丟掉", 
     purpose: "goal",
     horizon: "forever",
     code: "GCF", // 國際金價不能買賣，不在清單內
-    needMoney: "maybe",
+    needMoney: "maybe", // 已移除的欄位：舊網頁或模型多給也丟掉
     reviewEvery: "quarter",
     advice: "現在就全部買進", // 模型多給的鍵
   });
-  assert.deepEqual(draft, { purpose: "goal", needMoney: "maybe", reviewEvery: "quarter" });
+  assert.deepEqual(draft, { purpose: "goal", reviewEvery: "quarter" });
 });
 
 test("sanitizePlanDraft：金額轉整數、去千分位；負數、0、過大、非數字都丟掉", () => {
