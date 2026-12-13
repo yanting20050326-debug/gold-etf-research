@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import vm from "node:vm";
 import {readFileSync} from "node:fs";
-import {extraSignal, calcPositionPlan} from "../src/position.js";
+import {extraSignal, calcPositionPlan, RISK_REF as WORKER_RISK} from "../src/position.js";
 import {validatePlanReviewRequest, reviewPlan} from "../src/plan_review.js";
 
 // Windows checkout 可能是 CRLF：先統一換行，下面切割初始化程式的標記才找得到。
@@ -178,4 +178,12 @@ test("old plans: step-3 conditions move into the step-5 review triggers and keep
      load({conditions:{overCap:true, lossLimit:false}, triggers:{loss:false}}),
      load({triggers:{overCap:false, loss:true}})].join(",")
   `), "false/true/true,true/false/true,false/true/true");
+});
+
+test("worst-case drops and their reasons are identical on the page and the Worker", () => {
+  const run = sandbox();
+  for (const code of ["TBBGOLD", "00635U", "00708L"]) {
+    assert.deepEqual(JSON.parse(run(`JSON.stringify(riskFor("${code}"))`)), WORKER_RISK[code]);
+  }
+  assert.equal(run("RISK_REF.etfNote"), WORKER_RISK.etfNote);
 });

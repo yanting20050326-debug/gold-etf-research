@@ -268,10 +268,21 @@
   .plan-out .plan-list li.warn { color: var(--brand-dark); }
   .plan-out .plan-note { display: block; margin-top: 8px; color: var(--text-soft); font-size: 12px; line-height: 1.5; }
   .plan-warn { background: var(--brand-soft); color: var(--brand-dark); border-radius: 8px; padding: 8px 12px; font-size: 13px; line-height: 1.55; }
+  .risk-why summary { cursor: pointer; font-size: 13px; font-weight: 700; color: var(--brand-dark); }
+  .risk-why p { margin: 6px 0 0; font-size: 13px; line-height: 1.7; }
+  .risk-title { font-size: 15px; margin: 14px 0 6px; }
   .plan-table { width: 100%; border-collapse: collapse; font-size: 13.5px; }
   .plan-table th, .plan-table td { padding: 6px 8px; border-bottom: 1px solid var(--brand-soft); text-align: right; white-space: nowrap; }
   .plan-table th:first-child, .plan-table td:first-child { text-align: left; white-space: nowrap; }
   .plan-table td small { display: block; font-size: 11.5px; font-weight: 400; color: var(--text-soft); white-space: normal; }
+  .risk-table th:last-child, .risk-table td:last-child { text-align: left; white-space: normal; }
+  .risk-table th:last-child { width: 68%; }
+  .risk-table td { vertical-align: top; }
+  @media (max-width: 640px) {
+    .risk-table tr:first-child th:last-child { display: none; }
+    .risk-table tr { display: grid; grid-template-columns: 1fr auto auto; }
+    .risk-table td:last-child { grid-column: 1 / -1; }
+  }
   .plan-table tr.over td small { color: var(--brand-dark); }
   .plan-table th { font-size: 12px; color: var(--text-soft); font-weight: 400; white-space: normal; }
   /* 卡片很窄（三欄版面）時也不超出：固定欄寬，金額欄可縮，第一欄的備註換行 */
@@ -398,8 +409,14 @@ const SCORE_ITEM_NOTES = {
 };
 
 // 黃金購買紀律 v3（docs/分批紀律_v2_設計稿.md）：先決定上限、再選進場方式、定期檢視。
-// 歷史最壞跌幅與 Worker 的 position.js 一致；00708L 用 2 倍粗估。
-const RISK_REF = { source: "國際金價 2006～2026 年", spot: { y1: 29.1, max: 44.4 }, lev2: { y1: 58.2, max: 88.8 } };
+// 各標的最壞跌幅與 Worker 的 position.js 一致；推算方法見 research/risk_by_target.py。
+const RISK_REF = {
+  source: "國際金價 2006～2026 年",
+  etfNote: "兩檔 ETF 在 2015、2017 年才上市，沒經歷過 2011～2015 年的大跌，只看它們自己的紀錄會低估風險，所以用國際金價的長期歷史再加計成本。",
+  TBBGOLD: { y1: 29.1, max: 44.4, why: "存摺牌價跟著國際金價走，沒有期貨換月成本，所以直接用國際金價的歷史最壞跌幅。" },
+  "00635U": { y1: 32, max: 54, estimated: true, why: "00635U 追蹤黃金期貨，要付管理費和換月成本，2015 年上市以來平均每年比國際金價少約 3.4%，持有越久差越多。所以把國際金價的一年 29.1%、最大 44.4% 加上這些成本，估為 32%、54%。" },
+  "00708L": { y1: 60, max: 88.8, estimated: true, why: "00708L 每天重設成 2 倍，管理費和換月成本也更重，2017 年上市以來平均每年比「每日 2 倍」少約 9%。算進這些成本，一年最壞約 56～58%，留一點空間用 60%；最大跌幅約 83～87%，用較保守的 88.8%（44.4% × 2）。" },
+};
 // 定期定額是計畫主體、每個月一定執行：每月固定扣款＝上限 ÷ 期數（不提供一次買進）。
 // 定期定額是計畫主體：客戶自訂每月扣款金額，每月一定執行；扣完定期定額額度就回顧計畫。
 // 黃金上限已包含預留加碼現金：定期定額額度＝上限 − 預留加碼現金。
@@ -510,7 +527,7 @@ function extraStatus(plan) {
 }
 
 function riskFor(code) {
-  return code === "00708L" ? RISK_REF.lev2 : RISK_REF.spot;
+  return RISK_REF[code] || RISK_REF.TBBGOLD;
 }
 
 function capsFromLoss(loss, code) {
@@ -1317,7 +1334,7 @@ function renderMacroCard() {
 // ---- 收合區：交易紀律、存摺試算、標的說明 --------------------------
 
 const DISCIPLINE_V3 = [
-  ["先決定黃金上限", "上限＝最多能接受的虧損 ÷ 黃金的歷史最壞跌幅（一年最壞約 29.1%、歷史最大跌幅約 44.4%）。兩個數字都列出，由你自己選。", "依據：部位控管原則；國際金價 2006～2026 年歷史數據"],
+  ["先決定黃金上限", "上限＝最多能接受的虧損 ÷ 這個標的的最壞跌幅。分「一年最壞」和「歷史最大跌幅」兩個數字，由你自己選；三個標的用的數字不同，原因見下方。", "依據：部位控管原則；國際金價 2006～2026 年歷史數據，ETF 另計成本"],
   ["每月定期定額是基本", "扣幾個月、每月扣多少由你自己決定；每月固定扣款、一定執行，不因漲跌暫停。上限扣掉預留加碼現金，就是定期定額的額度，扣完就回顧計畫。定期定額求穩，但不可能每次都買在相對低點。", "依據：分批投入的比較研究（例如 Vanguard 2012）"],
   ["技術面到甜蜜點時加碼攤低成本", "以已確認收盤價（存摺為牌價）算出的綜合冷熱分數達 65 以上（偏冷，RSI、布林、MA20、MACD 綜合）時加碼。次數不限、每次加碼金額由你自訂，加碼現金從上限裡預留，用完為止；兩次至少隔 10 個已確認交易日（存摺以牌價日期計），沒用到的現金就留著。", "這是計畫條件，不代表此規則的投資成果。"],
   ["定期檢視", "照計畫的回顧頻率檢查兩件事：黃金有沒有超過上限、自己的收入、支出或可接受虧損有沒有改變。", "依據：資產配置的再平衡原則，用來控制風險，不是為了提高報酬"],
@@ -1346,9 +1363,20 @@ function renderDisciplineCard(target) {
     list.appendChild(li);
   });
   body.appendChild(list);
-  if (target.code === "00708L") {
-    body.appendChild(el("p", { className: "note", textContent: "00708L 是 2 倍槓桿、每日重設：最壞跌幅用 2 倍粗估（一年約 58%、最大約 89%），實際可能更差。" }));
-  }
+  // 三個標的的最壞跌幅與原因
+  body.appendChild(el("h3", { className: "risk-title", textContent: "為什麼三個標的的最壞跌幅不一樣？" }));
+  const table = el("table", { className: "plan-table risk-table" });
+  const head = el("tr", {});
+  ["標的", "一年最壞", "最大跌幅", "原因"].forEach((text) => head.appendChild(el("th", { textContent: text })));
+  table.appendChild(head);
+  PLAN_CODES.forEach((code) => {
+    const r = riskFor(code);
+    const row = el("tr", {});
+    [SHORT_NAMES[code], r.y1 + "%", r.max + "%", r.why].forEach((text) => row.appendChild(el("td", { textContent: text })));
+    table.appendChild(row);
+  });
+  body.appendChild(table);
+  body.appendChild(el("p", { className: "note", textContent: RISK_REF.etfNote + "ETF 的數字是推算，不是真的發生過的跌幅，未來可能更差。" }));
   body.appendChild(
     el("p", { className: "note", textContent: "加碼條件只說明「依你的計畫，條件是否成立」，要不要加碼由你決定；其他技術指標用來描述價格相對高或低。" })
   );
@@ -1568,7 +1596,7 @@ const PLAN_TRIGGERS = [
 // 下跌情境：10%、20%，加上這個標的的兩個歷史最壞跌幅。
 function planDrops(code) {
   const r = riskFor(code);
-  return [[10, ""], [20, ""], [r.y1, "（一年最壞）"], [r.max, "（歷史最大跌幅）"]];
+  return [[10, ""], [20, ""], [r.y1, r.estimated ? "（一年最壞估計）" : "（一年最壞）"], [r.max, r.estimated ? "（最大跌幅估計）" : "（歷史最大跌幅）"]];
 }
 
 let PLAN = null;
@@ -2114,9 +2142,9 @@ function updatePlanOutputs() {
   if (!caps) {
     PLAN_UI.capOut.textContent = "先填「最多能接受虧多少錢」，這裡會算出建議的黃金上限。";
   } else {
-    PLAN_UI.capOut.appendChild(document.createTextNode("可接受虧 " + money(loss) + "，依" + RISK_REF.source + "的最壞情況，建議上限："));
+    PLAN_UI.capOut.appendChild(document.createTextNode("可接受虧 " + money(loss) + "，依" + RISK_REF.source + "的最壞情況" + (r.estimated ? "加計 ETF 成本" : "") + "，建議上限："));
     const btns = el("div", { className: "cap-suggest" });
-    [["一年最壞跌 " + r.y1 + "%", caps.y1], ["歷史最大跌幅 " + r.max + "%（較保守）", caps.max]].forEach((item) => {
+    [[(r.estimated ? "一年最壞估計 " : "一年最壞跌 ") + r.y1 + "%", caps.y1], [(r.estimated ? "最大跌幅估計 " : "歷史最大跌幅 ") + r.max + "%（較保守）", caps.max]].forEach((item) => {
       const b = el("button", { type: "button", className: budget === item[1] ? "on" : "" });
       b.appendChild(el("b", { textContent: money(item[1]) }));
       b.appendChild(el("span", { textContent: "依" + item[0] }));
@@ -2127,6 +2155,12 @@ function updatePlanOutputs() {
       btns.appendChild(b);
     });
     PLAN_UI.capOut.appendChild(btns);
+    const why = el("details", { className: "risk-why" });
+    why.appendChild(el("summary", { textContent: "為什麼用 " + r.y1 + "% 和 " + r.max + "%？" }));
+    why.appendChild(el("p", { textContent: r.why + (r.estimated ? RISK_REF.etfNote : "") }));
+    why.open = !!PLAN_UI.riskWhyOpen;
+    why.addEventListener("toggle", () => { PLAN_UI.riskWhyOpen = why.open; });
+    PLAN_UI.capOut.appendChild(why);
     PLAN_UI.capOut.appendChild(el("small", { textContent: "按一下填入下面的上限，也可以自己調整。歷史最壞不代表未來最壞。" }));
   }
   let budgetText;
@@ -2231,8 +2265,7 @@ function updatePlanOutputs() {
     table.appendChild(row);
   });
   PLAN_UI.dropNote.textContent =
-    "以目前價格、上限（已包含加碼現金）全部投入估算；分批買進的平均成本會不同。最壞跌幅來自" + RISK_REF.source + "，未來可能更深。" +
-    (PLAN.code === "00708L" ? "00708L 是 2 倍槓桿，最壞跌幅用 2 倍粗估（每日重設，實際會偏離）。" : "");
+    "以目前價格、上限（已包含加碼現金）全部投入估算；分批買進的平均成本會不同。最壞跌幅依" + RISK_REF.source + (r.estimated ? "歷史加計 ETF 成本推算" : "歷史") + "，未來可能更深。";
 
   // 摘要
   const lines = [];
@@ -2242,7 +2275,7 @@ function updatePlanOutputs() {
   lines.push("1. 購買目的：" + optionLabel(PLAN_PURPOSES, PLAN.purpose) + "；預計持有 " + optionLabel(PLAN_HORIZONS, PLAN.horizon) + "。" + (PLAN.purposeNote ? "備註：" + PLAN.purposeNote : ""));
   lines.push(
     "2. 投入邊界：" + name + "；最多能接受虧 " + (loss ? money(loss) : "（未填）") +
-      (caps ? "（建議上限：一年最壞 " + money(caps.y1) + "／歷史最大跌幅 " + money(caps.max) + "）" : "") +
+      (caps ? "（建議上限：一年最壞 " + money(caps.y1) + (r.estimated ? "（估計）／最大跌幅 " : "／歷史最大跌幅 ") + money(caps.max) + (r.estimated ? "（估計）" : "") + "）" : "") +
       "；我的上限 " + (budget ? money(budget) : "（未填）") + "；目前已投入 " + money(invested) + "。"
   );
   lines.push(

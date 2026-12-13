@@ -111,9 +111,14 @@ test("buildSnapshot：每個標的帶有現價、漲跌幅、回檔描述，不�
 
 
 
-test("calcPositionPlan：00708L 用 2 倍粗估最壞跌幅；國際金價、不存在的標的、沒給金額都回錯誤", () => {
+test("calcPositionPlan：各標的用自己的最壞跌幅並附原因；國際金價、不存在的標的、沒給金額都回錯誤", () => {
   const lev = calcPositionPlan(site(), { code: "00708L", lossAmount: 30000 });
-  assert.deepEqual(lev.歷史最壞跌幅_百分比.一年最壞, 58.2);
+  assert.equal(lev.歷史最壞跌幅_百分比.一年最壞, 60);
+  assert.equal(lev.歷史最壞跌幅_百分比.歷史最大跌幅, 88.8);
+  assert.match(lev.歷史最壞跌幅_百分比.原因, /換月成本/);
+  const etf = calcPositionPlan(site(), { code: "00635U", lossAmount: 50000 });
+  assert.deepEqual(etf.建議黃金上限, { 依一年最壞: 156000, 依歷史最大跌幅: 93000 });
+  assert.match(etf.歷史最壞跌幅_百分比.資料, /推算/);
   assert.match(lev.提醒, /2 倍/);
   assert.match(calcPositionPlan(site(), { code: "GCF", budget: 1000 }).error, /無法在台灣直接買賣/);
   assert.match(calcPositionPlan(site(), { code: "NOPE", budget: 1000 }).error, /找不到標的/);
