@@ -187,3 +187,14 @@ test("worst-case drops and their reasons are identical on the page and the Worke
   }
   assert.equal(run("RISK_REF.etfNote"), WORKER_RISK.etfNote);
 });
+
+test("cached quotes replace the build-time price before the first render, but never an older listing", () => {
+  const run = sandbox();
+  const out = run(`(() => {
+    const tbb = (listed, close) => ({code: "TBBGOLD", latest: {trading_date: listed.slice(0, 10), close}, passbook_quote: {sell: close, buy: close - 44, listed_at: listed}});
+    localStorage.getItem = () => JSON.stringify({quotes: {TBBGOLD: {close: 3966, buy: 3922, quote_date: "20261214", quote_time: "10:20:09"}}});
+    const load = (target) => { SITE_DATA.targets = {TBBGOLD: target}; applyCachedQuotes(); return target.latest.close; };
+    return [load(tbb("2026-12-11 15:30:00", 3922)), load(tbb("2026-12-14 11:00:00", 3980))].join(",");
+  })()`);
+  assert.equal(out, "3966,3980");
+});

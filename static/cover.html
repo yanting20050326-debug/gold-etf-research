@@ -207,8 +207,8 @@
   <p class="foot">按鈕連結至臺灣企銀官網，開戶資格、費用與交易規則以銀行公告為準。<br>商品／避險資產研究參考，不構成投資建議，不自動下單，不保證收益。</p>
 </div>
 <script>
-// 最新金價列：台企銀牌價與國際金價。先讀同站已發布的資料（含台企銀牌價），
-// 國際金價再用報價 Worker 的即時價蓋掉；兩個來源都失敗就維持隱藏，封面照常運作。
+// 最新金價列：台企銀牌價與國際金價，都以報價 Worker 為主、同站已發布的資料備援；
+// 兩個來源都失敗就維持隱藏，封面照常運作。
 (function () {
   var WORKER_URL = "https://gold-quote-worker.abilabnpust.workers.dev/";
   var ticker = document.getElementById("ticker");
@@ -232,26 +232,54 @@
       .catch(function () { return null; });
   }
 
-  function loadPublished() {
-    return fetchJson("data/gold_site.json?ts=" + Date.now()).then(function (site) {
-      if (!site || !site.targets) return;
-      var tbb = site.targets.TBBGOLD;
-      if (tbb) {
-        var listed = tbb.passbook_quote && tbb.passbook_quote.listed_at;
-        show("TBBGOLD", tbb.latest.close, 0, listed ? "銀行牌價　掛牌 " + listed.slice(5, 16) : "銀行牌價");
+  // 報價先抓齊、比過時間再一次畫上，避免先出現建站時的舊價格、再跳成最新價。
+  // 最新一筆存在瀏覽器（和儀表板共用），換頁回來時直接沿用。
+  var CACHE_KEY = "gold-live-quotes-v1";
+  var best = {};   // 每個標的目前最新的一筆：{ stamp, close, note }
+
+  function offer(code, stamp, close, note) {
+    if (!stamp || typeof close !== "number" || !(close > 0)) return;
+    if (!best[code] || stamp >= best[code].stamp) best[code] = { stamp: stamp, close: close, note: note };
+  }
+  function offerQuotes(quotes) {
+    var t = quotes && quotes.TBBGOLD, g = quotes && quotes.GCF;
+    if (t && /^\d{8}$/.test(t.quote_date || "")) {
+      var at = t.quote_date.replace(/(\d{4})(\d{2})(\d{2})/, "$1-$2-$3") + " " + t.quote_time;
+      offer("TBBGOLD", at, t.close, "銀行牌價　掛牌 " + at.slice(5, 16));
+    }
+    if (g) offer("GCF", String(g.quote_time), g.close, "約延遲 10 分鐘　" + String(g.quote_time).slice(5));
+  }
+  function draw() {
+    if (best.TBBGOLD) show("TBBGOLD", best.TBBGOLD.close, 0, best.TBBGOLD.note);
+    if (best.GCF) show("GCF", best.GCF.close, 2, best.GCF.note);
+  }
+  function readCache() {
+    try { return (JSON.parse(localStorage.getItem(CACHE_KEY)) || {}).quotes || {}; } catch (e) { return {}; }
+  }
+  function refresh() {
+    return Promise.all([
+      fetchJson("data/gold_site.json?ts=" + Date.now()),
+      fetchJson(WORKER_URL + "?ts=" + Date.now())
+    ]).then(function (res) {
+      var targets = (res[0] && res[0].targets) || {}, quotes = res[1] && res[1].quotes;
+      var tbb = targets.TBBGOLD, gcf = targets.GCF;
+      var listed = tbb && tbb.passbook_quote && tbb.passbook_quote.listed_at;
+      if (listed) offer("TBBGOLD", listed, tbb.latest.close, "銀行牌價　掛牌 " + listed.slice(5, 16));
+      if (gcf) offer("GCF", gcf.latest.trading_date, gcf.latest.close, "");
+      if (quotes) {
+        offerQuotes(quotes);
+        try { localStorage.setItem(CACHE_KEY, JSON.stringify({ quotes: Object.assign(readCache(), quotes) })); } catch (e) {}
       }
-      var gcf = site.targets.GCF;
-      if (gcf) show("GCF", gcf.latest.close, 2, "");
+      draw();
     });
   }
-  function loadLive() {
-    return fetchJson(WORKER_URL + "?ts=" + Date.now()).then(function (data) {
-      var q = data && data.quotes && data.quotes.GCF;
-      if (q) show("GCF", q.close, 2, "約延遲 10 分鐘　" + String(q.quote_time).slice(5));
-    });
-  }
-  loadPublished().then(loadLive);
-  setInterval(function () { loadPublished().then(loadLive); }, 60000);
+  offerQuotes(readCache());
+  draw();
+  refresh();
+  setInterval(refresh, 60000);
+  document.addEventListener("visibilitychange", function () {
+    if (document.visibilityState === "visible") refresh();
+  });
 })();
 </script>
 </body>

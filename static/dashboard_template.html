@@ -2599,8 +2599,23 @@ function fetchLiveQuotes() {
     .catch(fetchStatic);
 }
 
+// 上次抓到的報價存在瀏覽器（封面與儀表板共用）：換頁或重新整理時先套用，
+// 不會先跳回建站時的舊價格。比建站資料舊的報價由 applyLiveQuote 自行擋掉。
+const QUOTE_CACHE_KEY = "gold-live-quotes-v1";
+function applyCachedQuotes() {
+  try {
+    const cached = JSON.parse(localStorage.getItem(QUOTE_CACHE_KEY));
+    for (const [code, quote] of Object.entries(cached?.quotes || {})) {
+      if (applyLiveQuote(SITE_DATA.targets[code], quote)) latestOverlay[code] = quote;
+    }
+  } catch { /* 沒有快取或瀏覽器不給用：照常等即時報價 */ }
+}
+function saveCachedQuotes() {
+  try { localStorage.setItem(QUOTE_CACHE_KEY, JSON.stringify({ quotes: latestOverlay })); } catch { /* 略過 */ }
+}
+
 function refreshLiveQuotes() {
-  fetchLiveQuotes()
+  return fetchLiveQuotes()
     .then((fresh) => {
       if (!fresh) return;
       SITE_DATA.live_quotes_generated_at = fresh.generated_at;
@@ -2609,6 +2624,7 @@ function refreshLiveQuotes() {
           const target = SITE_DATA.targets[code];
           if (applyLiveQuote(target, fresh.quotes[code])) latestOverlay[code] = fresh.quotes[code];
         });
+        saveCachedQuotes();
       }
       // 就算這次沒有任何標的的報價值真的變，查核時間本身也是新的，
       // 一律重繪，讓「查核仍為最新」的時間跟著這次輪詢往前走。
@@ -2619,6 +2635,7 @@ function refreshLiveQuotes() {
     .catch(() => {});
 }
 
+applyCachedQuotes();
 renderDisclaimer();
 currentTargetCode = orderedCodes()[0];
 renderTargetTabs();
@@ -2636,14 +2653,18 @@ if (fromCoverPlanButton) {
   window.scrollTo(0, 0);
 }
 initAssistant();
-markPageUpdatedNow();
+// 第一次報價還沒回來前，不能顯示「現在」的時間，否則舊價格會被當成剛查到的。
+document.getElementById("page-updated-time").textContent = SITE_DATA.live_refresh_seconds ? "更新中…" : formatClock(new Date());
 if (SITE_DATA.auto_refresh_seconds) {
   setInterval(refreshSiteData, SITE_DATA.auto_refresh_seconds * 1000);
 }
 if (SITE_DATA.live_refresh_seconds) {
   // 一打開就先抓一次，不用等第一個輪詢週期（否則開頭會停在建站時的舊價格）；
   // 分頁在背景時瀏覽器會放慢計時器，切回來時也立刻補抓。
-  refreshLiveQuotes();
+  refreshLiveQuotes().then(() => {
+    const node = document.getElementById("page-updated-time");
+    if (node.textContent === "更新中…") node.textContent = "暫時連不上報價";
+  });
   setInterval(refreshLiveQuotes, SITE_DATA.live_refresh_seconds * 1000);
   document.addEventListener("visibilitychange", () => {
     if (document.visibilityState === "visible") refreshLiveQuotes();
