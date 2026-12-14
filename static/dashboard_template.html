@@ -2610,8 +2610,15 @@ function applyCachedQuotes() {
     }
   } catch { /* 沒有快取或瀏覽器不給用：照常等即時報價 */ }
 }
-function saveCachedQuotes() {
-  try { localStorage.setItem(QUOTE_CACHE_KEY, JSON.stringify({ quotes: latestOverlay })); } catch { /* 略過 */ }
+function saveCachedQuotes(fresh) {
+  try {
+    // 存全部標的（封面也要用），但備援檔的舊報價不可以蓋掉較新的一筆
+    const quotes = JSON.parse(localStorage.getItem(QUOTE_CACHE_KEY))?.quotes || {};
+    for (const [code, quote] of Object.entries(fresh)) {
+      if (!(quoteStamp(quotes[code] || {}) > quoteStamp(quote))) quotes[code] = quote;
+    }
+    localStorage.setItem(QUOTE_CACHE_KEY, JSON.stringify({ quotes }));
+  } catch { /* 略過 */ }
 }
 
 function refreshLiveQuotes() {
@@ -2624,7 +2631,7 @@ function refreshLiveQuotes() {
           const target = SITE_DATA.targets[code];
           if (applyLiveQuote(target, fresh.quotes[code])) latestOverlay[code] = fresh.quotes[code];
         });
-        saveCachedQuotes();
+        saveCachedQuotes(fresh.quotes);
       }
       // 就算這次沒有任何標的的報價值真的變，查核時間本身也是新的，
       // 一律重繪，讓「查核仍為最新」的時間跟著這次輪詢往前走。
