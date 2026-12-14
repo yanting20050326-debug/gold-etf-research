@@ -2641,7 +2641,13 @@ if (SITE_DATA.auto_refresh_seconds) {
   setInterval(refreshSiteData, SITE_DATA.auto_refresh_seconds * 1000);
 }
 if (SITE_DATA.live_refresh_seconds) {
+  // 一打開就先抓一次，不用等第一個輪詢週期（否則開頭會停在建站時的舊價格）；
+  // 分頁在背景時瀏覽器會放慢計時器，切回來時也立刻補抓。
+  refreshLiveQuotes();
   setInterval(refreshLiveQuotes, SITE_DATA.live_refresh_seconds * 1000);
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "visible") refreshLiveQuotes();
+  });
 }
 </script>
 </body>
