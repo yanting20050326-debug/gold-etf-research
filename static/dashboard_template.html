@@ -321,7 +321,7 @@
     #plan-summary .plan-actions, #plan-summary .review-btn, #plan-summary .plan-ai .note { display: none; }
   }
 
-  /* AI 小幫手（金福企） */
+  /* AI 小幫手（GOLDA） */
   .shell { padding-bottom: 84px; }
   .assistant-fab { position: fixed; right: 16px; bottom: 16px; z-index: 60; border: 0; cursor: pointer; font: inherit; font-weight: 700; font-size: 15px; color: #fff; background: var(--brand); padding: 12px 20px; border-radius: 999px; box-shadow: 0 8px 22px rgba(10, 102, 255, 0.35); }
   .assistant-fab:hover { background: var(--brand-dark); }
@@ -1360,7 +1360,7 @@ function renderPrivacyFold() {
   const list = el("ul", { className: "rule-list" });
   [
     "數字（分批試算、成本比較、下跌情境）由程式計算，AI 只負責理解你的話和用白話說明；本站不給買賣指令，是否購買由你自己決定。",
-    "金福企與「用一句話建立計畫」由 Cloudflare Workers AI 的 Gemma 模型產生，輸入會傳至伺服器處理；本頁的對話顯示在分頁關閉後清除。",
+    "GOLDA 與「用一句話建立計畫」由 Cloudflare Workers AI 的 Gemma 模型產生，輸入會傳至伺服器處理；本頁的對話顯示在分頁關閉後清除。",
     "為了限制使用次數，系統會以你的 IP 位址暫存一個計數器約 10 分鐘，之後自動刪除，不與其他資料結合。",
     "一般儲存只留在此瀏覽器，可用「清除重填」刪除。AI 填寫或解讀會傳送按鈕旁說明的資料。",
     "每日 AI 推測分析由 Google Gemini 依本站的公開市場資料產生，可能有誤，請以原始資料為準。",
@@ -1479,7 +1479,7 @@ function renderNoviceView(target) {
   const actions = el("div", { className: "novice-actions" });
   actions.appendChild(el("a", { href: "#plan", textContent: cap.cap ? "查看我的購買計畫" : "建立計畫，算出我的上限" }));
   if (SITE_DATA.assistant_url) {
-    const ask = el("button", { type: "button", textContent: "問金福企這代表什麼" });
+    const ask = el("button", { type: "button", textContent: "問 GOLDA 這代表什麼" });
     ask.addEventListener("click", () => {
       setAssistantOpen(true);
       sendAssistantMessage("我是新手，請用白話說明「" + shortName(target) + "」現在的狀況代表什麼？");
@@ -1719,14 +1719,14 @@ function planDraftUrl() {
 function renderPlanAiBox() {
   const box = el("div", { className: "plan-ai" });
   const title = el("div", { className: "plan-ai-title", textContent: "用一句話建立計畫" });
-  title.appendChild(el("small", { textContent: "金福企幫你填好下面的欄位，你再確認、修改" }));
+  title.appendChild(el("small", { textContent: "GOLDA 幫你填好下面的欄位，你再確認、修改" }));
   box.appendChild(title);
   const row = el("div", { className: "plan-ai-row" });
   const area = el("textarea", { maxLength: 300, rows: 2, placeholder: "例如：我想五年後存小孩的教育基金，最多能接受虧 3 萬，每月定期定額 12 個月，另外留 3 萬跌的時候加碼" });
   area.value = PLAN_AI.text;
   area.setAttribute("aria-label", "用一句話描述你的黃金購買計畫");
   area.addEventListener("input", () => (PLAN_AI.text = area.value));
-  const button = el("button", { type: "button", textContent: PLAN_AI.busy ? "金福企填寫中…" : "交給金福企填寫" });
+  const button = el("button", { type: "button", textContent: PLAN_AI.busy ? "GOLDA 填寫中…" : "交給 GOLDA 填寫" });
   button.disabled = PLAN_AI.busy;
   button.addEventListener("click", requestPlanDraft);
   row.appendChild(area);
@@ -1741,16 +1741,16 @@ function renderPlanAiBox() {
   return box;
 }
 
-// ---- 個人化計畫解讀：Worker 依計畫＋最新行情由程式算事實，金福企寫成白話 -----------
+// ---- 個人化計畫解讀：Worker 依計畫＋最新行情由程式算事實，GOLDA 寫成白話 -----------
 
 const PLAN_REVIEW = { busy: false, text: "", tone: "", at: "" };
 
 function renderPlanReviewBox() {
   const box = el("div", { className: "plan-ai in-summary" });
-  const title = el("div", { className: "plan-ai-title", textContent: "金福企解讀：你的計畫現在走到哪" });
-  title.appendChild(el("small", { textContent: "依你的計畫與最新行情，數字由程式計算，金福企用白話說明" }));
+  const title = el("div", { className: "plan-ai-title", textContent: "GOLDA 解讀：你的計畫現在走到哪" });
+  title.appendChild(el("small", { textContent: "依你的計畫與最新行情，數字由程式計算，GOLDA 用白話說明" }));
   box.appendChild(title);
-  const button = el("button", { type: "button", textContent: PLAN_REVIEW.busy ? "金福企解讀中…" : (PLAN_REVIEW.text ? "重新解讀" : "請金福企解讀我的計畫") });
+  const button = el("button", { type: "button", textContent: PLAN_REVIEW.busy ? "GOLDA 解讀中…" : (PLAN_REVIEW.text ? "重新解讀" : "請 GOLDA 解讀我的計畫") });
   button.disabled = PLAN_REVIEW.busy;
   button.style.alignSelf = "flex-start";
   button.className = "review-btn";
@@ -2022,7 +2022,7 @@ function renderPlan(planOverride) {
   summary.appendChild(el("h3", { textContent: "我的黃金購買計畫" }));
   PLAN_UI.summaryText = el("pre", {});
   summary.appendChild(PLAN_UI.summaryText);
-  // 金福企解讀併在計畫下面：同一張卡片，複製與列印也一起帶走
+  // GOLDA 解讀併在計畫下面：同一張卡片，複製與列印也一起帶走
   if (planDraftUrl()) summary.appendChild(renderPlanReviewBox());
   const actions = el("div", { className: "plan-actions" });
   const copy = el("button", { type: "button", className: "primary", textContent: "複製計畫文字" });
@@ -2053,7 +2053,7 @@ function renderPlan(planOverride) {
 
 function copyPlanText(button) {
   const review = PLAN_REVIEW.text && PLAN_REVIEW.tone !== "warn"
-    ? "\n\n金福企解讀" + (PLAN_REVIEW.at ? "（" + PLAN_REVIEW.at + "）" : "") + "：\n" + PLAN_REVIEW.text.replace(/^你的計畫現在走到哪\s*/, "")
+    ? "\n\nGOLDA 解讀" + (PLAN_REVIEW.at ? "（" + PLAN_REVIEW.at + "）" : "") + "：\n" + PLAN_REVIEW.text.replace(/^你的計畫現在走到哪\s*/, "")
     : "";
   const text = PLAN_UI.summaryText.textContent + review;
   const done = () => {
@@ -2257,7 +2257,7 @@ function updatePlanOutputs() {
   if (capEl && viewTarget) capEl.replaceWith(renderCapSection(viewTarget));
 }
 
-// ---- AI 小幫手「金福企」（聊天視窗）-------------------------------------------
+// ---- AI 小幫手「GOLDA」（聊天視窗）-------------------------------------------
 //
 // 對話送到 Worker 的 /chat，由它帶上站上最新資料、先由程式算好試算結果，再交給 Cloudflare Workers AI 用白話說明。
 // 網頁只知道 Worker 網址，不碰任何金鑰。對話只存在這個頁面的記憶體裡，關掉頁面就清掉。
@@ -2266,11 +2266,11 @@ const ASSISTANT = { busy: false, messages: [], log: null, input: null, send: nul
 const ASSISTANT_LIMITS = { messages: 8, total: 5000, assistantChars: 1500 };
 
 function assistantErrorText(status, code) {
-  if (status === 503 || code === "not_configured") return "金福企還沒啟用，其他功能不受影響。";
+  if (status === 503 || code === "not_configured") return "GOLDA 還沒啟用，其他功能不受影響。";
   if (code === "rate_limited") return "問得有點快，請過幾分鐘再試。";
   if (code === "daily_limit") return "今天的提問次數已達上限，明天再來問吧。";
   if (code === "message_too_long" || code === "too_many_messages") return "這段對話太長了，請重新整理頁面再開始。";
-  return "金福企暫時無法使用，請稍後再試。";
+  return "GOLDA 暫時無法使用，請稍後再試。";
 }
 
 function buildSendMessages() {
@@ -2385,23 +2385,23 @@ function setAssistantChipsOpen(open) {
 function setAssistantOpen(open) {
   ASSISTANT.panel.classList.toggle("open", open);
   ASSISTANT.fab.setAttribute("aria-expanded", open ? "true" : "false");
-  ASSISTANT.fab.textContent = open ? "收起金福企" : "問金福企";
+  ASSISTANT.fab.textContent = open ? "收起 GOLDA" : "問 GOLDA";
   if (open) ASSISTANT.input.focus();
 }
 
 function initAssistant() {
   if (!SITE_DATA.assistant_url) return;
-  const fab = el("button", { className: "assistant-fab", type: "button", textContent: "問金福企" });
+  const fab = el("button", { className: "assistant-fab", type: "button", textContent: "問 GOLDA" });
   fab.setAttribute("aria-expanded", "false");
   fab.setAttribute("aria-controls", "assistant-panel");
   const panel = el("section", { className: "assistant-panel", id: "assistant-panel" });
   panel.setAttribute("role", "dialog");
-  panel.setAttribute("aria-label", "金羅盤 AI 小幫手：金福企");
+  panel.setAttribute("aria-label", "金羅盤 AI 小幫手：GOLDA");
 
   const head = el("div", { className: "assistant-head" });
-  head.appendChild(el("b", { textContent: "金福企　金羅盤 AI 小幫手" }));
+  head.appendChild(el("b", { textContent: "GOLDA　金羅盤 AI 小幫手" }));
   const close = el("button", { type: "button", textContent: "×" });
-  close.setAttribute("aria-label", "關閉金福企");
+  close.setAttribute("aria-label", "關閉 GOLDA");
   head.appendChild(close);
   panel.appendChild(head);
 
@@ -2424,7 +2424,7 @@ function initAssistant() {
   form.appendChild(send);
   panel.appendChild(form);
   panel.appendChild(
-    el("p", { className: "assistant-note", textContent: "金福企根據本站最新數據回答，數字由程式計算；不給買賣指令，對話不保存（見頁面下方「AI 與隱私說明」）。僅供研究參考。" })
+    el("p", { className: "assistant-note", textContent: "GOLDA 根據本站最新數據回答，數字由程式計算；不給買賣指令，對話不保存（見頁面下方「AI 與隱私說明」）。僅供研究參考。" })
   );
 
   Object.assign(ASSISTANT, { log: log, input: input, send: send, chips: chips, chipsToggle: chipsToggle, panel: panel, fab: fab });
@@ -2441,7 +2441,7 @@ function initAssistant() {
 
   addAssistantBubble(
     "assistant",
-    "嗨，我是金福企，金羅盤的 AI 小幫手。可以幫你：\n• 解釋指標和目前的價格位置\n• 算出你的黃金上限（告訴我能接受虧多少）\n• 試算買賣 00635U 的交易成本\n• 新手開戶導覽\n• 說明下方「我的黃金購買計畫」怎麼填\n點下面的問題，或直接輸入。"
+    "嗨，我是 GOLDA，金羅盤的 AI 小幫手。可以幫你：\n• 解釋指標和目前的價格位置\n• 算出你的黃金上限（告訴我能接受虧多少）\n• 試算買賣 00635U 的交易成本\n• 新手開戶導覽\n• 說明下方「我的黃金購買計畫」怎麼填\n點下面的問題，或直接輸入。"
   );
   updateAssistantChips();
   document.body.appendChild(fab);

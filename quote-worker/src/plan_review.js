@@ -115,7 +115,7 @@ export function computePlanFacts(site, plan, todayIso) {
 }
 
 export function buildPlanReviewPrompt(facts) {
-  return `你是「金羅盤」的 AI 小幫手「金福企」。下面是程式依客戶自己的購買計畫與站上最新行情算好的事實。
+  return `你是「金羅盤」的 AI 小幫手「GOLDA」。下面是程式依客戶自己的購買計畫與站上最新行情算好的事實。
 請用繁體中文寫「你的計畫現在走到哪」，給客戶本人看。
 
 規則：
