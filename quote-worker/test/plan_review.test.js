@@ -89,14 +89,15 @@ test("reviewPlan：關閉思考、回傳事實與去掉 markdown 的文字；空
 
 
 
-test("computePlanFacts：有預留加碼現金時列出加碼與條件現況（綜合冷熱分數 ≥ 65）", () => {
+test("computePlanFacts：有預留加碼現金時列出加碼與三個條件的現況", () => {
   const s = site(39);
-  s.targets["00635U"].indicators.technical_score = { composite: 71, label: "技術面偏冷" };
+  s.targets["00635U"].indicators.add_signal = { rsi14: 36.2, macd_hist: -0.05, macd_hist_prev: -0.08, vol_ratio: 1.4, rsi_ok: true, macd_turn_ok: true, vol_ok: true, met: 3, all_ok: true };
   const facts = computePlanFacts(s, { ...PLAN, extraCash: 30000, extraEach: 10000, extraUsed: 2 }, "2026-11-28");
   assert.equal(facts.加碼.已用次數, 2);
   assert.equal(facts.加碼.每次加碼股數, 256); // 10000 ÷ 39
-  assert.equal(facts.加碼條件現況.達到偏冷, true);
-  assert.equal(facts.加碼條件現況.綜合冷熱分數, 71);
+  assert.equal(facts.加碼條件現況.三個都達標, true);
+  assert.equal(facts.加碼條件現況.條件[0].現值, 36.2);
+  assert.equal(facts.加碼條件現況.加碼條件成立, false); // 已用 2 次但沒填上次加碼日期，間隔無法確認
 });
 
 test("computePlanFacts：上限、已投入、每月扣款與約幾個月到上限、回顧天數；沒有加碼時註明", () => {

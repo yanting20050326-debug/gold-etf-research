@@ -2,7 +2,9 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   LIMITS,
+  buildAddPrompt,
   buildSnapshot,
+  checkAddSignal,
   buildSystemPrompt,
   calcPositionPlan,
   checkRateLimit,
@@ -241,7 +243,7 @@ test("runConversation：一般問題給工具；模型要求呼叫時在本地�
   });
   assert.equal(reply, "上限 10 萬元。");
   assert.equal(bodies.length, 2);
-  assert.equal(bodies[0].tools.length, 2);
+  assert.equal(bodies[0].tools.length, 3);
   assert.equal(bodies[0].tools[0].type, "function");
   assert.equal(bodies[0].tool_choice, "auto");
   const second = bodies[1].messages;
@@ -412,4 +414,22 @@ test("planToolRun：讀得出每次加碼金額", () => {
   assert.equal(run.args.extraCash, 50000);
   assert.equal(run.args.extraEach, 10000);
   assert.equal(run.result.加碼.每次加碼股數, 252); // 10000 ÷ 39.6
+});
+
+test("checkAddSignal：三個條件逐項列出並給結論；問「適合加碼嗎」走專用工具", () => {
+  const s = site();
+  s.targets["00635U"].indicators.add_signal = { rsi14: 52.3, macd_hist: 0.02, macd_hist_prev: 0.01, vol_ratio: 0.8, rsi_ok: false, macd_turn_ok: true, vol_ok: false, met: 1, all_ok: false };
+  s.targets["00635U"].indicators.ma20 = 40.12;
+  const out = checkAddSignal(s, {});
+  assert.equal(out.達標數, 1);
+  assert.match(out.結論, /目前不適合加碼.*跌多了、波動放大/);
+  assert.equal(out.條件[0].現值, 52.3);
+  assert.match(out.出場參考, /40\.12/);
+  const run = planToolRun([{ role: "user", content: "現在適合加碼嗎？" }], "00635U", s);
+  assert.equal(run.name, "check_add_signal");
+  assert.equal(run.result.達標數, 1);
+  s.targets["00635U"].indicators.add_signal = { ...s.targets["00635U"].indicators.add_signal, rsi_ok: true, vol_ok: true, met: 3, all_ok: true };
+  assert.match(checkAddSignal(s, {}).結論, /三個條件都達標/);
+  assert.match(checkAddSignal({ targets: {} }, {}).error, /找不到/);
+  assert.match(buildAddPrompt(out, "現在適合加碼嗎？"), /先講結論/);
 });

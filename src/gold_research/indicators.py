@@ -401,3 +401,75 @@ def divergence_flag(
         "checked_days": checked_days,
         "is_divergent": same_direction_days >= 3,
     }
+
+
+ADD_RSI_MAX = 40.0
+ADD_VOL_SHORT = 10
+ADD_VOL_LONG = 60
+
+
+def price_position_score(
+    close: float,
+    rsi14: float | None,
+    bollinger: dict[str, float | None],
+) -> dict | None:
+    """冷熱分數（只衡量價格位置）：RSI14 與布林通道位置各佔一半，0~100，越高越偏冷。
+
+    RSI、布林、MA20 乖離、30 天位置彼此相關約 0.9 以上（research/backtest_short.py 研究），
+    平均起來等於同一件事算好幾次，所以只留兩項。加碼與否不看這個分數，看 add_signal。
+    """
+    scores: dict[str, float] = {}
+    if rsi14 is not None:
+        scores["rsi14"] = _clamp(100 - rsi14)
+    upper, lower = bollinger.get("upper"), bollinger.get("lower")
+    if upper is not None and lower is not None and upper != lower:
+        scores["bollinger"] = _clamp(100 - (close - lower) / (upper - lower) * 100)
+    if not scores:
+        return None
+    composite = sum(scores.values()) / len(scores)
+    if composite >= 65:
+        label = "價格偏冷"
+    elif composite >= 35:
+        label = "價格中性"
+    else:
+        label = "價格偏熱"
+    return {"scores": scores, "composite": composite, "label": label}
+
+
+def add_signal(closes: list[float]) -> dict | None:
+    """短線加碼條件（三個全部達標才算成立；research/backtest_short.py）：
+
+    1. 跌多了：RSI14 ≤ 40
+    2. 跌勢減弱：MACD 柱狀體比前一天高
+    3. 近期波動放大：近 10 日報酬標準差 > 近 60 日報酬標準差
+
+    以已確認收盤價計算；只描述條件是否成立，不是買賣指令。
+    """
+    if len(closes) <= ADD_VOL_LONG + 1:
+        return None
+    rsi = relative_strength_index(closes, 14)[-1]
+    hist = macd(closes)["histogram"]
+    h, hp = hist[-1], hist[-2]
+    if rsi is None or h is None or hp is None:
+        return None
+    returns = [closes[i] / closes[i - 1] - 1 for i in range(len(closes) - ADD_VOL_LONG, len(closes))]
+    vol_short = _stdev(returns[-ADD_VOL_SHORT:])
+    vol_long = _stdev(returns)
+    checks = {
+        "rsi_ok": rsi <= ADD_RSI_MAX,
+        "macd_turn_ok": h > hp,
+        "vol_ok": vol_short > vol_long,
+    }
+    met = sum(checks.values())
+    return {
+        "rsi14": rsi,
+        "rsi_max": ADD_RSI_MAX,
+        "macd_hist": h,
+        "macd_hist_prev": hp,
+        "vol_short": vol_short,
+        "vol_long": vol_long,
+        "vol_ratio": None if vol_long == 0 else vol_short / vol_long,
+        **checks,
+        "met": met,
+        "all_ok": met == 3,
+    }

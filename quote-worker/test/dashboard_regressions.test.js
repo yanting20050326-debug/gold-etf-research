@@ -41,25 +41,28 @@ test("browser review sends the minimal schema and computes the same remainder", 
   `), "00635U,200000,false,false,66,2000,true");
 });
 
-test("holiday gap counts ten confirmed sessions; condition follows the composite score (>= 65)", () => {
+const SIG_ALL = {rsi14:35, macd_hist:-0.1, macd_hist_prev:-0.2, vol_ratio:1.3, rsi_ok:true, macd_turn_ok:true, vol_ok:true, met:3, all_ok:true};
+const SIG_TWO = {...SIG_ALL, vol_ratio:0.8, vol_ok:false, met:2, all_ok:false};
+
+test("holiday gap counts ten confirmed sessions; condition needs all three short-term checks", () => {
   const run = sandbox();
   assert.equal(run(`
     const rows = ${JSON.stringify(observed)};
-    const target = {chart:rows.slice(0,9), latest:{close:36.9,is_realtime:true}, indicators:{technical_score:{composite:70}}};
+    const target = {chart:rows.slice(0,9), latest:{close:36.9,is_realtime:true}, indicators:{add_signal:${JSON.stringify(SIG_ALL)}}};
     SITE_DATA.targets["00635U"] = target;
     const plan = {code:"00635U",lastExtraDate:"2027-02-01",extraUsed:1};
     const gapBefore = extraStatus(plan).ready;
-    target.chart = rows; target.indicators.technical_score.composite = 64;
-    const above = extraStatus(plan).ready;
-    target.indicators.technical_score.composite = 65;
-    [gapBefore,above,extraStatus(plan).ready,extraStatus(plan).daysSince].join(",")
+    target.chart = rows; target.indicators.add_signal = ${JSON.stringify(SIG_TWO)};
+    const two = extraStatus(plan).ready;
+    target.indicators.add_signal = ${JSON.stringify(SIG_ALL)};
+    [gapBefore,two,extraStatus(plan).ready,extraStatus(plan).daysSince].join(",")
   `), "false,false,true,10");
   const plan = {lastExtraDate:"2027-02-01", used:1};
-  const target = {chart:observed.slice(0,9),latest:{close:36.9,is_realtime:true},indicators:{technical_score:{composite:70}}};
+  const target = {chart:observed.slice(0,9),latest:{close:36.9,is_realtime:true},indicators:{add_signal:SIG_ALL}};
   assert.equal(extraSignal(target,plan.lastExtraDate,plan.used).加碼條件成立,false);
-  target.chart = observed; target.indicators.technical_score.composite = 64;
+  target.chart = observed; target.indicators.add_signal = SIG_TWO;
   assert.equal(extraSignal(target,plan.lastExtraDate,plan.used).加碼條件成立,false);
-  target.indicators.technical_score.composite = 65;
+  target.indicators.add_signal = SIG_ALL;
   assert.equal(extraSignal(target,plan.lastExtraDate,plan.used).加碼條件成立,true);
 });
 

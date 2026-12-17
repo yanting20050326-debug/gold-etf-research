@@ -303,6 +303,14 @@
     #plan-summary .plan-actions, #plan-summary .review-btn, #plan-summary .plan-ai .note { display: none; }
   }
 
+  .add-check.on { border-color: #00b37e; box-shadow: 0 0 0 2px rgba(0, 179, 126, 0.15); }
+  .add-verdict { font-size: 16px; font-weight: 700; margin: 4px 0 10px; color: var(--brand-dark); }
+  .add-check.on .add-verdict { color: #008a61; }
+  .add-list { list-style: none; margin: 0 0 10px; padding: 0; display: grid; gap: 6px; }
+  .add-list li { display: flex; gap: 10px; align-items: baseline; flex-wrap: wrap; padding: 6px 10px; border-radius: 8px; background: #f3f6fb; }
+  .add-list li.ok b { color: #008a61; }
+  .add-list li.no b { color: #b42318; }
+  .add-list span { color: var(--text-soft, #5b6b82); font-size: 13.5px; }
   /* AI 小幫手（GOLDA） */
   .shell { padding-bottom: 84px; }
   .assistant-fab { position: fixed; right: 16px; bottom: 16px; z-index: 60; border: 0; cursor: pointer; font: inherit; font-weight: 700; font-size: 15px; color: #fff; background: var(--brand); padding: 12px 20px; border-radius: 999px; box-shadow: 0 8px 22px rgba(10, 102, 255, 0.35); }
@@ -382,12 +390,10 @@ const SHORT_NAMES = {
   GCF: "國際金價 COMEX",
   "00635U": "元大S&P黃金",
 };
-const SCORE_ITEM_LABELS = { rsi14: "RSI", bollinger: "布林", ma20: "MA20", macd: "MACD" };
+const SCORE_ITEM_LABELS = { rsi14: "RSI", bollinger: "布林" };
 const SCORE_ITEM_NOTES = {
   rsi14: "100 − RSI14：近 14 天跌得比漲得多，分數就高",
   bollinger: "100 − 在通道中的位置：越靠下緣分數越高",
-  ma20: "50 − 偏離月均線 % × 5：低於均線越多分數越高",
-  macd: "50 − MACD 占價格 % × 10：動能越偏空分數越高",
 };
 
 // 黃金購買紀律 v3（docs/分批紀律_v2_設計稿.md）：先決定上限、再選進場方式、定期檢視。
@@ -401,10 +407,10 @@ const RISK_REF = {
 // 定期定額是計畫主體、每個月一定執行：每月固定扣款＝上限 ÷ 期數（不提供一次買進）。
 // 定期定額是計畫主體：客戶自訂每月扣款金額，每月一定執行；扣完定期定額額度就回顧計畫。
 // 黃金上限已包含預留加碼現金：定期定額額度＝上限 − 預留加碼現金。
-// 加碼用的是上限裡預留的現金，綜合冷熱分數 ≥ 65（偏冷）時加碼（research/backtest_v6.py），
-// 次數不限、每次金額由客戶自訂，加碼現金從上限裡預留，用完為止；兩次至少隔 10 個已確認交易日；
+// 加碼用的是上限裡預留的現金；三個短線條件全部達標才加碼（research/backtest_short.py）：
+// RSI14 ≤ 40、MACD 柱狀體比前一天高、近 10 日波動 > 近 60 日波動。次數不限、每次金額由客戶自訂，加碼現金從上限裡預留，用完為止；兩次至少隔 10 個已確認交易日；
 // 沒用到的現金就留著，不強迫投入。
-const EXTRA_RULE = { gapSessions: 10, coldScore: 65 };
+const EXTRA_RULE = { gapSessions: 10 };
 
 // 每月扣款由客戶自訂、固定不變；網站算「約幾期扣完定期定額額度」＝（定期定額額度 − 定期定額已扣）÷ 每月扣款。
 // 加碼每次金額客戶自訂，單筆下單，換成整數股數。
@@ -478,18 +484,18 @@ function extraEachText(a) {
 // 加碼條件現況：只描述「依你的計畫，條件成立與否」，不是買賣指令。
 function extraStatus(plan) {
   const target = SITE_DATA.targets[plan.code];
-  // 綜合冷熱分數由建站程式依已確認收盤價計算：RSI14、布林、MA20、MACD 平均
-  const ts = target && target.indicators.technical_score;
-  if (!target || !ts || !Number.isFinite(ts.composite)) return null;
+  // 加碼條件由建站程式依已確認收盤價計算（indicators.add_signal）
+  const sig = target && target.indicators.add_signal;
+  if (!target || !sig) return null;
   const price = target.chart?.at(-1)?.close;
   if (!Number.isFinite(price)) return null;
   const used = Math.max(0, parseInt(plan.extraUsed, 10) || 0);
   const sessions = new Set((target.chart || []).filter(p => Number.isFinite(p.close) &&
     p.trading_date > plan.lastExtraDate).map(p => p.trading_date));
   const daysSince = plan.lastExtraDate ? sessions.size : null;
-  const below = ts.composite >= EXTRA_RULE.coldScore;
+  const below = !!sig.all_ok;
   const gapOk = daysSince === null ? used === 0 : daysSince >= EXTRA_RULE.gapSessions;
-  return { target: target, price: price, score: ts.composite, below: below, used: used, gapOk: gapOk, daysSince: daysSince, ready: below && gapOk };
+  return { target: target, price: price, sig: sig, below: below, used: used, gapOk: gapOk, daysSince: daysSince, ready: below && gapOk };
 }
 
 function riskFor(code) {
@@ -673,11 +679,11 @@ function renderExtraBox(plan, left, cap) {
   const st = extraStatus(plan);
   if (!st) return null;
   const box = el("div", { className: "extra-box" + (st.ready ? " on" : "") });
-  box.appendChild(el("b", { textContent: "加碼條件（綜合冷熱分數 ≥ 65，偏冷）：" + (st.below ? "目前成立" : "目前不成立") }));
+  box.appendChild(el("b", { textContent: "加碼條件（三個全部達標）：" + (st.below ? "目前成立" : "目前不成立，達標 " + st.sig.met + "／3") }));
   box.appendChild(
     el("p", {
       textContent:
-        SHORT_NAMES[plan.code] + " 綜合冷熱分數 " + Math.round(st.score) + "（最近確認價 " + fmtPrice(st.price, st.target) + "）。已加碼 " + st.used + " 次，預留現金還剩約 " + money(a.extraLeft) +
+        addSignalBrief(st.sig) + "（最近確認價 " + fmtPrice(st.price, st.target) + "）。已加碼 " + st.used + " 次，預留現金還剩約 " + money(a.extraLeft) +
         (a.extraTimesLeft < 1 ? "，不夠再加碼一次。" : "，每次 " + extraEachText(a) + "，還可以加碼約 " + a.extraTimesLeft + " 次。") +
         
         (st.below && !st.gapOk ? st.daysSince === null ? "補填上次加碼日期後才能確認間隔。" : "距離上次加碼才 " + st.daysSince + " 個已確認交易日，依計畫要隔 10 個已確認交易日。" : "") +
@@ -702,7 +708,7 @@ function renderExtraBox(plan, left, cap) {
     box.appendChild(btn);
     box.appendChild(el("small", { textContent: "加碼用的是上限裡預留的現金，不影響每月定期定額；按下後會把這次加碼約 " + money(a.extraActualEach) + " 加進「目前已投入」。" }));
   }
-  box.appendChild(el("small", { textContent: "20 年回測：冷熱分數 ≥ 65 時加碼，比同次數隨便挑日子加碼好（約 71% 的起點勝出）；主要價值是下跌時有規則可循，不保證賺更多。" }));
+  box.appendChild(el("small", { textContent: ADD_SIGNAL_CAVEAT }));
   return box;
 }
 
@@ -866,7 +872,7 @@ function rsiSpec(target) {
     key: "rsi14",
     title: "漲跌力道",
     tag: "RSI14",
-    plain: "看最近 14 天是漲得多還是跌得多。數字越大越熱、越小越冷。",
+    plain: "看最近 14 天是漲得多還是跌得多。數字越大越熱、越小越冷；≤ 40 是加碼條件之一。",
     zones: [
       { w: 30, cls: "cold", label: "超賣 <30" },
       { w: 40, cls: "mid", label: "中性" },
@@ -879,6 +885,7 @@ function rsiSpec(target) {
   if (v >= 70) Object.assign(spec, { tone: "hot", verdict: "過熱：短線漲太多，追高風險大" });
   else if (v <= 30) Object.assign(spec, { tone: "cold", verdict: "超賣：短線跌太多，可能接近低檔" });
   else if (v >= 50) spec.verdict = "偏強：近期漲得比跌得多";
+  else if (v <= 40) Object.assign(spec, { tone: "cold", verdict: "≤ 40：跌多了（加碼條件達標）" });
   else spec.verdict = "偏弱：近期跌得比漲得多";
   return spec;
 }
@@ -890,7 +897,7 @@ function ma20Spec(target) {
     key: "ma20",
     title: "中期趨勢",
     tag: "MA20 月均線",
-    plain: "最近 20 天的平均價，當作中期走勢的基準線。現價在上方＝偏多，在下方＝偏弱。",
+    plain: "最近 20 天的平均價。短線加碼後的出場參考：漲回這條線附近就是一個段落。",
     zones: [
       { w: 50, cls: "cold", label: "均線之下" },
       { w: 50, cls: "hot", label: "均線之上" },
@@ -913,7 +920,7 @@ function bollingerSpec(target) {
     key: "bollinger",
     title: "價格貴不貴",
     tag: "布林通道",
-    plain: "用近 20 天畫出「正常波動範圍」。越靠近上緣越貴、越靠近下緣越便宜。",
+    plain: "用近 20 天平均 ± 2 個標準差畫出「正常波動範圍」。Z 值＝離平均幾個標準差，−1σ 以下算偏低、−2σ 是下緣。",
     zones: [
       { w: 20, cls: "cold", label: "近下緣" },
       { w: 60, cls: "mid", label: "正常範圍" },
@@ -925,7 +932,8 @@ function bollingerSpec(target) {
   }
   const pct = ((price - b.lower) / (b.upper - b.lower)) * 100;
   spec.value = Math.round(pct) + "%";
-  spec.sub = "通道 " + fmtPrice(b.lower, target) + " ~ " + fmtPrice(b.upper, target);
+  spec.sub = "通道 " + fmtPrice(b.lower, target) + " ~ " + fmtPrice(b.upper, target) +
+    (Number.isFinite(b.z) ? "　Z " + signed(b.z, 2) + "σ" : "");
   spec.pos = pct / 100;
   if (pct >= 100) Object.assign(spec, { tone: "hot", verdict: "衝出上緣：短線偏貴" });
   else if (pct > 80) Object.assign(spec, { tone: "hot", verdict: "貼近上緣：偏貴，容易回落" });
@@ -936,82 +944,47 @@ function bollingerSpec(target) {
 }
 
 function macdSpec(target) {
-  const m = target.indicators.macd;
+  const sig = target.indicators.add_signal;
   const price = target.latest.close;
   const spec = {
-    key: "macd",
-    title: "漲跌動能",
-    tag: "MACD",
-    plain: "比較短期與長期走勢的差距。快線在慢線之上＝動能偏多，之下＝偏空。",
+    key: "macd_turn",
+    title: "跌勢減弱了嗎",
+    tag: "MACD 柱狀體",
+    plain: "MACD 柱狀體＝短期動能減長期動能。今天比昨天高＝下跌的力道在變小（或上漲的力道在變大）。加碼條件之一。",
     zones: [
-      { w: 50, cls: "cold", label: "動能偏空" },
-      { w: 50, cls: "hot", label: "動能偏多" },
+      { w: 50, cls: "hot", label: "比昨天低" },
+      { w: 50, cls: "cold", label: "比昨天高" },
     ],
   };
-  if (!m || m.macd === null || m.macd === undefined || !price) {
-    return Object.assign(spec, { value: "資料不足" });
-  }
-  const digits = Math.abs(m.macd) < 1 ? 3 : 2;
-  const signals = target.indicators.stage_signals;
-  spec.value = signed(m.macd, digits);
-  // 訊號線需要比 MACD 本身多 9 天資料；還算不出來時，只用 MACD 的正負判斷短期是否強過長期。
-  const hasSignal = m.signal !== null && m.signal !== undefined;
-  const hist = hasSignal ? (m.histogram !== null && m.histogram !== undefined ? m.histogram : m.macd - m.signal) : m.macd;
-  if (hasSignal) spec.sub = "訊號線 " + signed(m.signal, digits);
-  spec.pos = 0.5 + clamp(hist / (price * 0.005), -1, 1) * 0.5;
-  if (hist > 0) {
-    spec.tone = "hot";
-    spec.verdict = hasSignal
-      ? "快線在慢線之上：動能偏多" + (signals && signals.macd_golden_cross === true ? "（剛黃金交叉）" : "")
-      : "短期走勢強過長期：動能偏多";
-  } else {
-    spec.tone = "cold";
-    spec.verdict = hasSignal ? "快線在慢線之下：動能偏空" : "短期走勢弱於長期：動能偏空";
-  }
+  if (!sig || !price) return Object.assign(spec, { value: "資料不足" });
+  const diff = sig.macd_hist - sig.macd_hist_prev;
+  const digits = Math.abs(sig.macd_hist) < 1 ? 3 : 2;
+  spec.value = signed(sig.macd_hist, digits);
+  spec.sub = "昨天 " + signed(sig.macd_hist_prev, digits);
+  spec.pos = 0.5 + clamp(diff / (price * 0.001), -1, 1) * 0.5;
+  if (sig.macd_turn_ok) Object.assign(spec, { tone: "cold", verdict: "比昨天高：動能轉強（條件達標）" });
+  else Object.assign(spec, { tone: "hot", verdict: "比昨天低：動能還在轉弱" });
   return spec;
 }
 
-function positionSpec(target) {
-  const rp = target.indicators.relative_position;
+function volSpec(target) {
+  const sig = target.indicators.add_signal;
   const spec = {
-    key: "relative_position",
-    title: "30 天位置",
-    tag: "區間位置",
-    plain: "現價落在近 30 天最低到最高之間的哪裡。0% 是最低、100% 是最高。",
+    key: "vol_ratio",
+    title: "波動有沒有放大",
+    tag: "10 日 ÷ 60 日標準差",
+    plain: "近 10 天每日漲跌的標準差 ÷ 近 60 天的。大於 1＝最近震得比平常兇，急跌後比慢慢陰跌更容易反彈。加碼條件之一。",
     zones: [
-      { w: 20, cls: "cold", label: "低點區" },
-      { w: 60, cls: "mid", label: "中段" },
-      { w: 20, cls: "hot", label: "高點區" },
+      { w: 50, cls: "mid", label: "平常 ≤1" },
+      { w: 50, cls: "cold", label: "放大 >1" },
     ],
   };
-  if (!rp) return Object.assign(spec, { value: "資料不足" });
-  spec.value = fmt(rp.position * 100, 0) + "%";
-  spec.pos = rp.position;
-  if (rp.position > 0.8) Object.assign(spec, { tone: "hot", verdict: "接近 30 天最高點：相對偏貴，別追高" });
-  else if (rp.position < 0.2) Object.assign(spec, { tone: "cold", verdict: "接近 30 天最低點：相對便宜" });
-  else spec.verdict = "在 30 天區間的中段";
-  return spec;
-}
-
-function squeezeSpec(target) {
-  const vs = target.indicators.volatility_squeeze;
-  const spec = {
-    key: "volatility_squeeze",
-    title: "最近安不安靜",
-    tag: "波動壓縮比",
-    plain: "最近 5 天的波動 ÷ 近 20 天的波動。越小越安靜，越大越劇烈。",
-    zones: [
-      { w: 25, cls: "cold", label: "壓縮 <0.5" },
-      { w: 35, cls: "mid", label: "正常" },
-      { w: 40, cls: "hot", label: "放大 >1.2" },
-    ],
-  };
-  if (!vs || vs.ratio === null || vs.ratio === undefined) return Object.assign(spec, { value: "資料不足" });
-  spec.value = fmt(vs.ratio, 2);
-  spec.pos = vs.ratio / 2;
-  if (vs.ratio < 0.5) Object.assign(spec, { tone: "cold", verdict: "很安靜：常是變盤前兆（方向不一定）" });
-  else if (vs.ratio > 1.2) Object.assign(spec, { tone: "hot", verdict: "波動變大：行情在加速" });
-  else spec.verdict = "波動正常";
+  if (!sig || !Number.isFinite(sig.vol_ratio)) return Object.assign(spec, { value: "資料不足" });
+  spec.value = fmt(sig.vol_ratio, 2);
+  spec.sub = "10 日 " + fmt(sig.vol_short * 100, 2) + "%／60 日 " + fmt(sig.vol_long * 100, 2) + "%";
+  spec.pos = clamp(sig.vol_ratio / 2, 0, 1);
+  if (sig.vol_ok) Object.assign(spec, { tone: "cold", verdict: "波動放大（條件達標）" });
+  else spec.verdict = "波動平常（條件未達標）";
   return spec;
 }
 
@@ -1035,7 +1008,7 @@ function renderIndicatorCard(spec) {
 function renderIndicatorSection(target) {
   const section = el("div", {});
   const head = el("div", { className: "section-head" });
-  head.appendChild(el("h2", { textContent: "六個指標，一句話看懂" }));
+  head.appendChild(el("h2", { textContent: "五個指標，一句話看懂" }));
   const legend = el("div", { className: "legend" });
   [["#b5cbe6", "偏冷（價格偏低）"], ["#e2e8f0", "正常"], ["#f4a3a3", "偏熱（價格偏高）"]].forEach((item) => {
     const span = el("span", {});
@@ -1048,7 +1021,7 @@ function renderIndicatorSection(target) {
   head.appendChild(legend);
   section.appendChild(head);
   const grid = el("div", { className: "ind-grid" });
-  [rsiSpec, ma20Spec, bollingerSpec, macdSpec, positionSpec, squeezeSpec].forEach((build) => {
+  [rsiSpec, macdSpec, volSpec, bollingerSpec, ma20Spec].forEach((build) => {
     grid.appendChild(renderIndicatorCard(build(target)));
   });
   section.appendChild(grid);
@@ -1060,7 +1033,7 @@ function renderIndicatorSection(target) {
 function renderTechnicalScore(target) {
   const ts = target.indicators.technical_score;
   const card = el("div", { className: "panel" });
-  card.appendChild(el("h2", { textContent: "綜合冷熱分數" }));
+  card.appendChild(el("h2", { textContent: "冷熱分數（價格位置）" }));
   if (!ts) {
     card.appendChild(el("p", { className: "note", textContent: "資料不足，無法計算。" }));
     return card;
@@ -1095,17 +1068,54 @@ function renderTechnicalScore(target) {
     rows.appendChild(row);
   });
   card.appendChild(rows);
-  const gap = EXTRA_RULE.coldScore - ts.composite;
-  card.appendChild(el("p", { className: "score-gap" + (gap <= 0 ? " on" : ""), textContent: gap <= 0
-    ? "已達 " + EXTRA_RULE.coldScore + " 分（偏冷）：符合購買計畫的加碼條件。"
-    : "距離加碼門檻 " + EXTRA_RULE.coldScore + " 分（偏冷）還差 " + fmt(gap, 0) + " 分；未達門檻時只照每月定期定額執行。" }));
   card.appendChild(
     el("p", {
       className: "note",
       style: "margin-top:8px",
-      textContent: "把 RSI、布林、MA20、MACD 換成 0–100 分再平均：分數越高＝價格越在低檔（偏冷），越低＝越在高檔（偏熱）。僅供研究參考，不是進出場訊號。",
+      textContent: "RSI 與布林位置各佔一半，換成 0–100 分：分數越高＝價格越在低檔（偏冷）。只描述價格位置；要不要加碼看「加碼條件檢查」。僅供研究參考，不是進出場訊號。",
     })
   );
+  return card;
+}
+
+// ---- 加碼條件檢查：三個條件全部達標才算成立（research/backtest_short.py）------------------
+
+const ADD_SIGNAL_CAVEAT = "回測（扣交易成本，出場＝漲回 20 日均線、跌 5% 停損或抱滿 20 天）：國際金價 20 年出現 37 次，平均每筆約 +1.5%、約 8 成賺錢；00635U 近 10 年 18 次，平均約 +1.2%（後 5 年降到 +0.5%）。一年約 2 次、樣本少，不保證未來有效。";
+
+function addSignalBrief(sig) {
+  return "RSI " + fmt(sig.rsi14, 0) + (sig.rsi_ok ? "（≤ 40 ✓）" : "（未 ≤ 40 ✗）") +
+    "、MACD 柱狀體" + (sig.macd_turn_ok ? "回升 ✓" : "沒回升 ✗") +
+    "、波動" + (sig.vol_ok ? "放大 ✓" : "沒放大 ✗");
+}
+
+function renderAddCheck(target) {
+  const sig = target.indicators.add_signal;
+  const card = el("div", { className: "panel add-check" + (sig && sig.all_ok ? " on" : "") });
+  card.appendChild(el("h2", { textContent: "加碼條件檢查" }));
+  if (!sig) {
+    card.appendChild(el("p", { className: "note", textContent: "資料不足，無法檢查。" }));
+    return card;
+  }
+  card.appendChild(el("p", { className: "add-verdict", textContent: sig.all_ok
+    ? "三個條件都達標：依紀律，這是可以加碼的時候（要不要做由你決定）"
+    : "目前不適合加碼：三個條件達標 " + sig.met + " 個，要三個都達標" }));
+  const list = el("ul", { className: "add-list" });
+  [
+    [sig.rsi_ok, "跌多了", "RSI14 " + fmt(sig.rsi14, 1) + "，門檻 ≤ 40"],
+    [sig.macd_turn_ok, "跌勢減弱", "MACD 柱狀體 " + signed(sig.macd_hist, 3) + "，昨天 " + signed(sig.macd_hist_prev, 3)],
+    [sig.vol_ok, "波動放大", "近 10 日 ÷ 近 60 日標準差 " + fmt(sig.vol_ratio, 2) + "，門檻 > 1"],
+  ].forEach(([ok, name, detail]) => {
+    const li = el("li", { className: ok ? "ok" : "no" });
+    li.appendChild(el("b", { textContent: (ok ? "✓ " : "✗ ") + name }));
+    li.appendChild(el("span", { textContent: detail }));
+    list.appendChild(li);
+  });
+  card.appendChild(list);
+  const ma = target.indicators.ma20;
+  if (Number.isFinite(ma)) {
+    card.appendChild(el("p", { className: "note", textContent: "出場參考（短線）：漲回 20 日均線約 " + fmtPrice(ma, target) + " 附近，或買進後跌 5% 停損，最多抱 20 個交易日。" }));
+  }
+  card.appendChild(el("p", { className: "note", textContent: "以最近確認收盤價計算；兩次加碼至少隔 10 個交易日。" + ADD_SIGNAL_CAVEAT }));
   return card;
 }
 
@@ -1275,7 +1285,7 @@ function renderMacroCard() {
 const DISCIPLINE_V3 = [
   ["先決定黃金上限", "上限＝最多能接受的虧損 ÷ 這個標的的最壞跌幅。分「一年最壞」和「歷史最大跌幅」兩個數字，由你自己選；00635U 另計 ETF 成本，原因見下方。", "依據：部位控管原則；國際金價 2006～2026 年歷史數據，ETF 另計成本"],
   ["每月定期定額是基本", "扣幾個月、每月扣多少由你自己決定；每月固定扣款、一定執行，不因漲跌暫停。上限扣掉預留加碼現金，就是定期定額的額度，扣完就回顧計畫。定期定額求穩，但不可能每次都買在相對低點。", "依據：分批投入的比較研究（例如 Vanguard 2012）"],
-  ["技術面到甜蜜點時加碼攤低成本", "以已確認收盤價算出的綜合冷熱分數達 65 以上（偏冷，RSI、布林、MA20、MACD 綜合）時加碼。次數不限、每次加碼金額由你自訂，加碼現金從上限裡預留，用完為止；兩次至少隔 10 個已確認交易日，沒用到的現金就留著。", "這是計畫條件，不代表此規則的投資成果。"],
+  ["三個條件都達標時加碼", "以已確認收盤價檢查三個條件：RSI14 ≤ 40（跌多了）、MACD 柱狀體比前一天高（跌勢減弱）、近 10 日波動大於近 60 日（波動放大），全部達標才加碼。次數不限、每次加碼金額由你自訂，加碼現金從上限裡預留，用完為止；兩次至少隔 10 個已確認交易日，沒用到的現金就留著。", "這是計畫條件，不代表此規則的投資成果。"],
   ["定期檢視", "照計畫的回顧頻率檢查兩件事：黃金有沒有超過上限、自己的收入、支出或可接受虧損有沒有改變。", "依據：資產配置的再平衡原則，用來控制風險，不是為了提高報酬"],
 ];
 
@@ -1377,6 +1387,7 @@ function renderTarget(code) {
   // 把分數卡放在指標下面，兩欄高度才接近，不會在右下方留一大塊空白。
   const right = el("div", { className: "stack" });
   right.appendChild(renderIndicatorSection(target));
+  right.appendChild(renderAddCheck(target));
   right.appendChild(renderTechnicalScore(target));
   main.appendChild(right);
   view.appendChild(main);
@@ -2051,7 +2062,7 @@ function updatePlanOutputs() {
       item("每次加碼", amounts.extraEach
         ? extraEachText(amounts) + "，還可以加碼約 " + amounts.extraTimesLeft + " 次"
         : "請填每次加碼金額", !amounts.extraEach);
-      item("加碼條件", "綜合冷熱分數 ≥ 65（偏冷）；次數不限，兩次至少隔 10 個已確認交易日，沒用到的現金就留著");
+      item("加碼條件", "RSI14 ≤ 40、MACD 柱狀體回升、近期波動放大，三個全部達標；次數不限，兩次至少隔 10 個已確認交易日，沒用到的現金就留著");
     } else {
       item("加碼", reserve && reserve.over > 1e-8
         ? "扣款總額超過上限，沒有預留加碼現金；請調低每月扣款或月數"

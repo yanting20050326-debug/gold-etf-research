@@ -42,13 +42,12 @@ from gold_research.indicators import (
     macd_golden_cross,
     momentum_stabilizing,
     prior_swing_low,
+    price_position_score,
     pullback_stage,
-    relative_position,
     relative_strength_index,
     simple_moving_average,
-    technical_score,
+    add_signal,
     trend_still_intact,
-    volatility_squeeze,
 )
 from gold_research.backtest import run_backtest
 from gold_research.market_drivers import (
@@ -150,23 +149,26 @@ def _compute_indicators(closes: list[float], pullback_scale: float = 1.0) -> dic
             "upper": bands["upper"][-1],
             "middle": bands["middle"][-1],
             "lower": bands["lower"][-1],
+            # Z 分數：現價離 20 日均線幾個標準差（布林上下緣是 ±2σ）
+            "z": (
+                (closes[-1] - bands["middle"][-1]) / ((bands["upper"][-1] - bands["middle"][-1]) / 2)
+                if bands["upper"][-1] is not None and bands["upper"][-1] != bands["middle"][-1]
+                else None
+            ),
         },
         "macd": {
             "macd": macd_result["macd"][-1],
             "signal": macd_result["signal"][-1],
             "histogram": macd_result["histogram"][-1],
         },
-        "volatility_squeeze": volatility_squeeze(closes, 5, 20),
-        "relative_position": relative_position(closes, 30),
+        "add_signal": add_signal(closes),
         "pullback_stage": pullback_stage(closes, 30, threshold_scale=pullback_scale),
         "prior_low": prior_low,
         "prior_low_broken": prior_low_broken,
-        "technical_score": technical_score(
+        "technical_score": price_position_score(
             close=closes[-1],
-            ma20=sma20[-1],
             rsi14=rsi14[-1],
             bollinger={"upper": bands["upper"][-1], "lower": bands["lower"][-1]},
-            macd_value=macd_result["macd"][-1],
         ),
         "stage_signals": {
             "trend_intact": (
@@ -681,6 +683,27 @@ def _fetch_published_site_data() -> dict:
         return {}
 
 
+def _refresh_stale_indicators(code: str, target: dict) -> None:
+    """沿用已發布資料時，用 Yahoo 的日收盤重算加碼條件與冷熱分數，讓新指標不必等下一次盤中建站。
+
+    已發布的 chart 只留近幾十天，不夠算 60 日波動；抓不到就保留原本的指標。
+    """
+    try:
+        series = fetch_series(f"{code}.TW", DATA_CACHE_DIR / f"{code.lower()}_tw.json", range_="1y")
+        closes = [p.close for p in series.points if p.close]
+    except Exception as exc:  # noqa: BLE001 — 建站不能因補算失敗而中斷
+        logger.warning("{} 補算加碼條件失敗：{}", code, exc)
+        return
+    if len(closes) < 62:
+        return
+    fresh = _compute_indicators(closes, target.get("pullback_scale", 1.0))
+    ind = target.setdefault("indicators", {})
+    for key in ("technical_score", "add_signal", "bollinger"):
+        ind[key] = fresh[key]
+    ind.pop("volatility_squeeze", None)
+    ind.pop("relative_position", None)
+
+
 def resolve_tbb_inputs(
     published: dict | None,
     fetch_quote=fetch_current_quote,
@@ -749,7 +772,8 @@ def main() -> None:
     MIN_BARS_FOR_INDICATORS = 30
     # MACD 的訊號線要 26 + 9 = 35 根日線才算得出來；只抓 30 根時 ETF 的 MACD 一直
     # 顯示「資料不足」。多往前抓一個月湊到 40 根，上面的 30 根門檻維持不變。
-    MIN_BARS_TO_FETCH = 40
+    # 短線加碼條件（add_signal）要 60 日波動，再多抓到 70 根。
+    MIN_BARS_TO_FETCH = 70
     twse_bars: dict[str, list[DailyBar]] = {}
     stale_targets: dict[str, dict] = {}
     for code in TARGET_META:
@@ -809,6 +833,8 @@ def main() -> None:
         intl_gold_realtime,
         market_drivers=market_drivers,
     )
+    for code, stale in stale_targets.items():
+        _refresh_stale_indicators(code, stale)
     payload["targets"].update(stale_targets)
 
     # 分批紀律的歷史回測（國際金價近 5 年）：算不出來就沿用已發布的結果，不讓建站中斷。

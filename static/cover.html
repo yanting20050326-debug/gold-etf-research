@@ -112,6 +112,48 @@
     .tick { min-width: 0; flex: 1 1 150px; padding: 8px 14px; }
     .enter-button { padding: 12px 32px; }
   }
+
+  /* 首頁版面：左品牌、右即時看板；下方四步驟與三個入口 */
+  .stage { justify-content: flex-start; padding-top: clamp(24px, 6vh, 64px); gap: clamp(18px, 3vh, 28px); }
+  .hero { width: min(100%, 1040px); display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); gap: clamp(20px, 4vw, 48px); align-items: center; text-align: left; }
+  .hero-brand { display: flex; flex-direction: column; align-items: flex-start; gap: 14px; }
+  .hero-brand .compass-wrap { width: 96px; }
+  .hero-cta { display: flex; gap: 12px; flex-wrap: wrap; align-items: center; }
+  .hero-board { background: var(--panel); border: 1px solid var(--line); border-radius: 18px; padding: 16px; display: flex; flex-direction: column; gap: 12px; backdrop-filter: blur(6px); box-shadow: 0 0 40px rgba(34, 211, 238, 0.08); }
+  .board-label { margin: 0; font-size: 12px; letter-spacing: 0.3em; color: var(--cyan); }
+  .hero-board .ticker { justify-content: stretch; }
+  .hero-board .tick { flex: 1 1 0; min-width: 0; text-align: left; }
+  .signal { border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; background: rgba(6, 13, 27, 0.5); }
+  .signal.on { border-color: #34d399; box-shadow: 0 0 0 1px rgba(52, 211, 153, 0.4), 0 0 24px rgba(52, 211, 153, 0.15); }
+  .signal-head { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; flex-wrap: wrap; }
+  .signal-title { font-size: 13px; color: var(--text-soft); }
+  .signal-verdict { font-size: 16px; font-weight: 700; color: #fff; }
+  .signal.on .signal-verdict { color: #34d399; }
+  .signal-list { list-style: none; margin: 10px 0 6px; padding: 0; display: grid; gap: 6px; }
+  .signal-list li { display: grid; grid-template-columns: 18px auto 1fr; gap: 8px; align-items: center; font-size: 13.5px; }
+  .signal-list i { width: 12px; height: 12px; border-radius: 50%; background: #3b4a66; }
+  .signal-list li.ok i { background: #34d399; box-shadow: 0 0 8px #34d399; }
+  .signal-list li.no i { background: #f87171; }
+  .signal-list span { color: var(--text-soft); text-align: right; font-variant-numeric: tabular-nums; }
+  .signal-note { margin: 0; font-size: 11.5px; color: var(--text-soft); }
+  .promise { width: min(100%, 1040px); }
+  .steps { list-style: none; margin: 0; padding: 14px 16px 16px; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; counter-reset: none; }
+  .steps li { position: relative; padding: 12px 12px 10px; border: 1px solid var(--line); border-radius: 12px; background: rgba(6, 13, 27, 0.35); }
+  .steps b { display: block; color: #fff; font-size: 15px; margin-top: 2px; }
+  .steps p { margin: 4px 0 0; font-size: 13px; line-height: 1.5; color: var(--text-soft); }
+  .step-no { font-size: 12px; font-weight: 700; letter-spacing: 0.1em; color: var(--cyan); }
+  .paths { width: min(100%, 1040px); grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  @media (max-width: 860px) {
+    .hero { grid-template-columns: 1fr; text-align: center; }
+    .hero-brand { align-items: center; }
+    .hero-cta { justify-content: center; }
+    .steps { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .paths { grid-template-columns: 1fr; }
+  }
+  @media (max-width: 480px) {
+    .steps { grid-template-columns: 1fr; }
+    .hero-board .ticker { flex-direction: column; }
+  }
   @media (prefers-reduced-motion: reduce) {
     .compass-ring, .compass-needle, .compass-glow, .stage > *, .cover::before { animation: none; }
   }
@@ -121,86 +163,109 @@
 <div class="cover">
   <div class="topband"></div>
   <main class="stage">
-    <div class="compass-wrap" aria-hidden="true">
-      <div class="compass-glow"></div>
-      <svg class="compass-svg" viewBox="0 0 300 300" xmlns="http://www.w3.org/2000/svg">
-        <circle cx="150" cy="150" r="128" fill="#0b1730" stroke="#3b82f6" stroke-width="3" />
-        <circle cx="150" cy="150" r="104" fill="none" stroke="rgba(59,130,246,0.25)" stroke-width="10" />
-        <circle cx="150" cy="150" r="104" fill="none" stroke="#22d3ee" stroke-width="1.5" />
+    <section class="hero">
+      <div class="hero-brand">
+      <div class="compass-wrap" aria-hidden="true">
+        <div class="compass-glow"></div>
+        <svg class="compass-svg" viewBox="0 0 300 300" xmlns="http://www.w3.org/2000/svg">
+          <circle cx="150" cy="150" r="128" fill="#0b1730" stroke="#3b82f6" stroke-width="3" />
+          <circle cx="150" cy="150" r="104" fill="none" stroke="rgba(59,130,246,0.25)" stroke-width="10" />
+          <circle cx="150" cy="150" r="104" fill="none" stroke="#22d3ee" stroke-width="1.5" />
 
-        <g class="compass-ring" stroke="#22d3ee" stroke-width="3" stroke-linecap="round">
-          <line x1="150" y1="18" x2="150" y2="40" />
-          <line x1="150" y1="260" x2="150" y2="282" />
-          <line x1="18" y1="150" x2="40" y2="150" />
-          <line x1="260" y1="150" x2="282" y2="150" />
-        </g>
-        <g class="compass-ring" stroke="#3b5b8f" stroke-width="2" stroke-linecap="round">
-          <line x1="150" y1="26" x2="150" y2="40" transform="rotate(30 150 150)" />
-          <line x1="150" y1="26" x2="150" y2="40" transform="rotate(60 150 150)" />
-          <line x1="150" y1="26" x2="150" y2="40" transform="rotate(120 150 150)" />
-          <line x1="150" y1="26" x2="150" y2="40" transform="rotate(150 150 150)" />
-          <line x1="150" y1="26" x2="150" y2="40" transform="rotate(210 150 150)" />
-          <line x1="150" y1="26" x2="150" y2="40" transform="rotate(240 150 150)" />
-          <line x1="150" y1="26" x2="150" y2="40" transform="rotate(300 150 150)" />
-          <line x1="150" y1="26" x2="150" y2="40" transform="rotate(330 150 150)" />
-        </g>
+          <g class="compass-ring" stroke="#22d3ee" stroke-width="3" stroke-linecap="round">
+            <line x1="150" y1="18" x2="150" y2="40" />
+            <line x1="150" y1="260" x2="150" y2="282" />
+            <line x1="18" y1="150" x2="40" y2="150" />
+            <line x1="260" y1="150" x2="282" y2="150" />
+          </g>
+          <g class="compass-ring" stroke="#3b5b8f" stroke-width="2" stroke-linecap="round">
+            <line x1="150" y1="26" x2="150" y2="40" transform="rotate(30 150 150)" />
+            <line x1="150" y1="26" x2="150" y2="40" transform="rotate(60 150 150)" />
+            <line x1="150" y1="26" x2="150" y2="40" transform="rotate(120 150 150)" />
+            <line x1="150" y1="26" x2="150" y2="40" transform="rotate(150 150 150)" />
+            <line x1="150" y1="26" x2="150" y2="40" transform="rotate(210 150 150)" />
+            <line x1="150" y1="26" x2="150" y2="40" transform="rotate(240 150 150)" />
+            <line x1="150" y1="26" x2="150" y2="40" transform="rotate(300 150 150)" />
+            <line x1="150" y1="26" x2="150" y2="40" transform="rotate(330 150 150)" />
+          </g>
 
-        <text x="150" y="68" text-anchor="middle" font-size="20" letter-spacing="2" fill="#9cc8ff" font-weight="700">N</text>
+          <text x="150" y="68" text-anchor="middle" font-size="20" letter-spacing="2" fill="#9cc8ff" font-weight="700">N</text>
 
-        <g class="compass-needle">
-          <polygon points="150,82 161,150 139,150" fill="#22d3ee" />
-          <polygon points="150,218 161,150 139,150" fill="#3b82f6" />
-        </g>
-        <circle cx="150" cy="150" r="9" fill="#060d1b" stroke="#22d3ee" stroke-width="3" />
-      </svg>
-    </div>
-
-    <div>
-      <h1 class="brand-title">金羅盤</h1>
-      <p class="brand-subtitle">Gold Compass</p>
-    </div>
-
-    <p class="tagline">黃金回檔到哪一格、<b>對照紀律在哪裡</b>，一個畫面看清楚。</p>
-
-    <div class="ticker" id="ticker" aria-label="最新金價">
-      <div class="tick" data-code="GCF">
-        <span class="tick-name">國際金價 COMEX</span>
-        <span class="tick-price">—<span class="tick-unit">美元／盎司</span></span>
-        <span class="tick-note"></span>
+          <g class="compass-needle">
+            <polygon points="150,82 161,150 139,150" fill="#22d3ee" />
+            <polygon points="150,218 161,150 139,150" fill="#3b82f6" />
+          </g>
+          <circle cx="150" cy="150" r="9" fill="#060d1b" stroke="#22d3ee" stroke-width="3" />
+        </svg>
       </div>
-      <div class="tick" data-code="00635U">
-        <span class="tick-name">元大S&amp;P黃金　00635U</span>
-        <span class="tick-price">—<span class="tick-unit">元</span></span>
-        <span class="tick-note"></span>
+        <div>
+          <h1 class="brand-title">金羅盤</h1>
+          <p class="brand-subtitle">Gold Compass</p>
+        </div>
+        <p class="tagline">看懂金價位置，<b>三個條件都達標才加碼</b>，計畫寫清楚再出手。</p>
+        <div class="hero-cta">
+          <a class="enter-button" href="dashboard.html">進入儀表板 <span aria-hidden="true">→</span></a>
+          <a class="path-button" href="dashboard.html#plan">建立購買計畫 <span aria-hidden="true">→</span></a>
+        </div>
       </div>
-    </div>
 
-    <a class="enter-button" href="dashboard.html">進入儀表板 <span aria-hidden="true">→</span></a>
+      <div class="hero-board">
+        <p class="board-label">即時看板</p>
+        <div class="ticker" id="ticker" aria-label="最新金價">
+          <div class="tick" data-code="GCF">
+            <span class="tick-name">國際金價 COMEX</span>
+            <span class="tick-price">—<span class="tick-unit">美元／盎司</span></span>
+            <span class="tick-note"></span>
+          </div>
+          <div class="tick" data-code="00635U">
+            <span class="tick-name">元大S&amp;P黃金　00635U</span>
+            <span class="tick-price">—<span class="tick-unit">元</span></span>
+            <span class="tick-note"></span>
+          </div>
+        </div>
+        <div class="signal" id="signal" aria-live="polite">
+          <div class="signal-head">
+            <span class="signal-title">00635U 加碼條件</span>
+            <span class="signal-verdict" id="signal-verdict">讀取中…</span>
+          </div>
+          <ul class="signal-list" id="signal-list">
+            <li data-key="rsi_ok"><i></i><b>跌多了</b><span>RSI14 ≤ 40</span></li>
+            <li data-key="macd_turn_ok"><i></i><b>跌勢減弱</b><span>MACD 柱狀體回升</span></li>
+            <li data-key="vol_ok"><i></i><b>波動放大</b><span>10 日 &gt; 60 日標準差</span></li>
+          </ul>
+          <p class="signal-note">以最近確認收盤價計算；只描述條件，不是買賣建議。</p>
+        </div>
+      </div>
+    </section>
 
     <section class="promise" aria-labelledby="promise-title">
       <div class="promise-head">
         <h2 id="promise-title">看懂再出手，計畫陪你走</h2>
-        <p>為你完成一份可變動的「黃金購買計畫」</p>
+        <p>四步完成一份可變動的「黃金購買計畫」</p>
       </div>
-      <ul class="promise-steps">
-        <li><b>購買目的</b>：為什麼買、預計持有多久。</li>
-        <li><b>投入邊界</b>：最多能接受虧多少、黃金上限是多少，下跌時可能損失多少。</li>
-        <li><b>定期定額與加碼</b>：每月固定扣款，偏冷時用預留現金加碼。</li>
-        <li><b>檢視時間</b>：何時回顧，哪些情況出現時要重新檢視計畫。</li>
-      </ul>
-      <div class="promise-cta"><a class="path-button" href="dashboard.html#plan">建立我的購買計畫 <span aria-hidden="true">→</span></a></div>
+      <ol class="steps">
+        <li><span class="step-no">01</span><b>購買目的</b><p>為什麼買、預計持有多久。</p></li>
+        <li><span class="step-no">02</span><b>投入邊界</b><p>最多能接受虧多少、黃金上限多少、下跌時可能損失多少。</p></li>
+        <li><span class="step-no">03</span><b>定期定額與加碼</b><p>每月固定扣款；三個條件都達標時，用預留現金加碼。</p></li>
+        <li><span class="step-no">04</span><b>檢視時間</b><p>何時回顧，哪些情況出現要重新檢視計畫。</p></li>
+      </ol>
     </section>
 
-    <section class="paths" aria-label="開始投資黃金">
+    <section class="paths" aria-label="開始">
       <div class="path">
         <h2 class="path-title">國際金價是基準</h2>
-        <p class="path-desc">COMEX 黃金期貨是金價的共同基準，看它的位置與六個技術指標，判斷現在偏冷還是偏熱。</p>
+        <p class="path-desc">COMEX 黃金期貨是金價的共同基準。儀表板用五個指標看它的位置與動能。</p>
         <a class="path-button" href="dashboard.html">看金價分析 <span aria-hidden="true">→</span></a>
       </div>
       <div class="path">
         <h2 class="path-title">用 00635U 參與金價</h2>
-        <p class="path-desc">元大S&amp;P黃金追蹤黃金期貨、沒有槓桿。買賣需要證券帳戶，可向任一家券商開戶，多數提供線上開戶。</p>
+        <p class="path-desc">元大S&amp;P黃金追蹤黃金期貨、沒有槓桿。買賣需要證券帳戶，可向任一家券商開戶。</p>
         <a class="path-button" href="dashboard.html#plan">試算我的上限 <span aria-hidden="true">→</span></a>
+      </div>
+      <div class="path">
+        <h2 class="path-title">問 GOLDA</h2>
+        <p class="path-desc">AI 小幫手用站上最新數據回答：現在適不適合加碼、上限怎麼算、指標代表什麼。</p>
+        <a class="path-button" href="dashboard.html">打開儀表板問 <span aria-hidden="true">→</span></a>
       </div>
     </section>
   </main>
@@ -253,6 +318,23 @@
     if (best["00635U"]) show("00635U", best["00635U"].close, 2, best["00635U"].note);
     if (best.GCF) show("GCF", best.GCF.close, 2, best.GCF.note);
   }
+  function drawSignal(sig) {
+    var box = document.getElementById("signal");
+    var verdict = document.getElementById("signal-verdict");
+    if (!sig) { verdict.textContent = "暫時讀不到"; return; }
+    box.classList.toggle("on", !!sig.all_ok);
+    verdict.textContent = sig.all_ok ? "三個都達標" : "未達標（" + sig.met + "／3）";
+    var detail = {
+      rsi_ok: "RSI " + fmt(sig.rsi14, 1) + "　門檻 ≤ 40",
+      macd_turn_ok: (sig.macd_turn_ok ? "比昨天高" : "比昨天低"),
+      vol_ok: "比值 " + fmt(sig.vol_ratio, 2) + "　門檻 > 1"
+    };
+    Array.prototype.forEach.call(document.querySelectorAll("#signal-list li"), function (li) {
+      var key = li.getAttribute("data-key");
+      li.className = sig[key] ? "ok" : "no";
+      li.querySelector("span").textContent = detail[key];
+    });
+  }
   function readCache() {
     try { return (JSON.parse(localStorage.getItem(CACHE_KEY)) || {}).quotes || {}; } catch (e) { return {}; }
   }
@@ -265,6 +347,7 @@
       var etf = targets["00635U"], gcf = targets.GCF;
       if (etf) offer("00635U", etf.latest.trading_date, etf.latest.close, "收盤 " + String(etf.latest.trading_date).slice(5));
       if (gcf) offer("GCF", gcf.latest.trading_date, gcf.latest.close, "");
+      drawSignal(etf && etf.indicators && etf.indicators.add_signal);
       if (quotes) {
         offerQuotes(quotes);
         try { localStorage.setItem(CACHE_KEY, JSON.stringify({ quotes: Object.assign(readCache(), quotes) })); } catch (e) {}

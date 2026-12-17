@@ -6,7 +6,7 @@
 // - 只根據站上已發布的資料與下面寫死的、已查證的開戶規則回答，不知道就說不知道。
 // - 不給買賣指令；紀律是「先決定黃金上限，每月定期定額是基本，甜蜜點用預留現金加碼」（見 position.js）。
 
-import { calcPositionPlan, RISK_REF } from "./position.js";
+import { addConditions, ADD_BACKTEST_NOTE, ADD_RULE_TEXT, calcPositionPlan, RISK_REF } from "./position.js";
 
 export const ALLOWED_ORIGINS = [
   "https://yanting20050326-debug.github.io",
@@ -88,12 +88,11 @@ export function summarizeTarget(target) {
     RSI14: orNull(ind.rsi14, 1),
     MA20: orNull(ind.ma20, 2),
     布林通道: ind.bollinger ? { 下緣: orNull(ind.bollinger.lower, 2), 上緣: orNull(ind.bollinger.upper, 2) } : null,
-    MACD: ind.macd ? { macd: orNull(ind.macd.macd, 3), 訊號線: orNull(ind.macd.signal, 3) } : null,
-    區間位置_30天百分比: ind.relative_position ? round(ind.relative_position.position * 100, 0) : null,
-    波動壓縮比: orNull(ind.volatility_squeeze?.ratio, 2),
-    綜合冷熱分數: ind.technical_score
-      ? { 分數: round(ind.technical_score.composite, 0), 結論: ind.technical_score.label, 說明: "分數越高越偏冷（價格在低檔），越低越偏熱" }
+    布林Z值: orNull(ind.bollinger?.z, 2),
+    冷熱分數_價格位置: ind.technical_score
+      ? { 分數: round(ind.technical_score.composite, 0), 結論: ind.technical_score.label, 說明: "RSI 與布林位置各半；分數越高越偏冷（價格在低檔）。只描述位置，不是加碼條件" }
       : null,
+    加碼條件檢查: addConditions(target),
     今日AI推測: target.ai_summary?.text ?? null,
   };
 }
@@ -173,6 +172,14 @@ export const TOOL_DECLARATIONS = [
     },
   },
   {
+    name: "check_add_signal",
+    description: "檢查依站上紀律現在適不適合加碼：RSI14 ≤ 40、MACD 柱狀體比前一天高、近期波動放大，三個條件逐項列出。使用者問現在能不能買、適不適合加碼時呼叫。",
+    parameters: {
+      type: "object",
+      properties: { code: { type: "string", description: "標的代碼，預設 00635U。" } },
+    },
+  },
+  {
     name: "compare_costs",
     description: "試算買賣 00635U 進出一趟的交易成本（手續費與證交稅）。使用者問成本、手續費、划不划算時呼叫。",
     parameters: {
@@ -185,8 +192,44 @@ export const TOOL_DECLARATIONS = [
   },
 ];
 
+// 現在適不適合加碼：程式檢查三個條件，模型只負責講。
+export function checkAddSignal(site, args = {}) {
+  const code = args.code === "GCF" ? "GCF" : "00635U";
+  const target = site?.targets?.[code];
+  if (!target) return { error: `找不到標的 ${code}` };
+  const cond = addConditions(target);
+  if (!cond) return { error: "資料不足，無法檢查加碼條件" };
+  const miss = cond.條件.filter((c) => !c.達標).map((c) => c.名稱);
+  const ma20 = target.indicators?.ma20;
+  return {
+    標的: `${target.display_name}（${code}）`,
+    計算基準: "最近確認收盤價",
+    ...cond,
+    結論: cond.三個都達標 ? "三個條件都達標：依紀律，這是可以加碼的時候" : `目前不適合加碼：三個條件達標 ${cond.達標數} 個，還沒達標的是${miss.join("、")}`,
+    ...(Number.isFinite(ma20) ? { 出場參考: `漲回 20 日均線約 ${round(ma20, 2)} 附近，或跌 5% 停損，最多抱 20 個交易日` } : {}),
+    其他規則: "兩次加碼至少隔 10 個交易日；加碼用購買計畫裡預留的現金",
+    ...(code === "GCF" ? { 提醒: "國際金價本身無法在台灣直接買賣，實際加碼請看 00635U" } : {}),
+    回測說明: ADD_BACKTEST_NOTE,
+  };
+}
+
+export function buildAddPrompt(result, question) {
+  return `你是「金羅盤」的 AI 小幫手「GOLDA」。使用者問：「${question}」
+下面是程式依站上加碼紀律（${ADD_RULE_TEXT}）剛檢查好的結果。請用繁體中文直接回答他。
+
+規則：
+1. 第一句先講結論（照抄「結論」）。
+2. 接著三個條件各一行：名稱、現值、門檻、有沒有達標（✓／✗），數字照抄，不可改動。
+3. 有「出場參考」就講一行；最後一行簡短講回測說明的重點（一年約 2 次、樣本少、不保證有效）。
+4. 不說「你該買」「你該賣」，要不要加碼由他決定；不預測價格。條列時每行以「・」開頭，不用 markdown 符號，對使用者用「你」，200 字內。
+
+【結果】
+${JSON.stringify(result)}`;
+}
+
 export function runTool(name, args, site) {
   if (name === "calc_position_plan") return calcPositionPlan(site, args);
+  if (name === "check_add_signal") return checkAddSignal(site, args);
   if (name === "compare_costs") return compareCosts(site, args);
   return { error: `未知的工具 ${name}` };
 }
@@ -203,7 +246,7 @@ const ONBOARDING_FACTS = `【新手開戶資訊（一般規定，以各券商公
 這區的標語是「看懂再出手，計畫陪你走」：不是只提醒有風險，而是陪使用者寫下一份可變動的購買計畫，共四步：
 1. 購買目的：為什麼買、預計持有多久。
 2. 投入邊界：先填「最多能接受虧多少錢」，網站用 00635U 的最壞跌幅（一年最壞 ${RISK_REF["00635U"].y1}%、最大跌幅 ${RISK_REF["00635U"].max}%；國際金價本身是 ${RISK_REF.GCF.y1}%、${RISK_REF.GCF.max}%，00635U 另計 ETF 成本）算出建議的黃金上限，兩個都列出，客戶自己選或手動調整；再填目前已投入多少。同一區塊會列出下跌情境：上限全部投入時，價格跌 10%、20%、一年最壞、歷史最大跌幅時可能虧多少。
-3. 定期定額與加碼：客戶先填定期定額月數與每月扣款金額，每月一定執行，不因漲跌暫停；預留加碼現金＝黃金上限 − 每月扣款 × 月數，由網站自動算出，扣完就回顧計畫（本站不提供一次買進）。加碼的目的：定期定額不可能每次都買在相對低點，所以技術面到甜蜜點時，用上限裡預留的現金加碼、把平均成本往下攤；條件是綜合冷熱分數達 65 以上（偏冷，RSI、布林、MA20、MACD 綜合），次數不限、每次加碼金額由客戶自訂（用到預留現金用完），兩次至少隔 10 個已確認交易日，沒用到的現金就留著。不可把其他回測設定的結果當作本計畫績效。網站不預測價格、不提供買賣時點。
+3. 定期定額與加碼：客戶先填定期定額月數與每月扣款金額，每月一定執行，不因漲跌暫停；預留加碼現金＝黃金上限 − 每月扣款 × 月數，由網站自動算出，扣完就回顧計畫（本站不提供一次買進）。加碼的目的：定期定額不可能每次都買在相對低點，所以技術面到甜蜜點時，用上限裡預留的現金加碼、把平均成本往下攤；條件是${ADD_RULE_TEXT}，次數不限、每次加碼金額由客戶自訂（用到預留現金用完），兩次至少隔 10 個已確認交易日，沒用到的現金就留著。不可把其他回測設定的結果當作本計畫績效。網站不預測價格、不提供買賣時點。
 4. 檢視時間：多久回顧一次、下次回顧日，以及收入變動、大筆支出、目的改變、虧損超過可接受金額、黃金市值超過上限等情況出現時要重新檢視計畫。
 最壞跌幅為什麼不同（使用者問起時照這裡說明，不要自己推算）：國際金價：${RISK_REF.GCF.why}${RISK_REF["00635U"].why}${RISK_REF.etfNote}00635U 的數字是推算值，不是真的發生過的跌幅。
 計畫區最上面有「用一句話建立計畫」：使用者用一句話描述（例如「五年後存教育基金，最多能接受虧 3 萬，已經買了 5 萬，每月扣 5000，另外留 3 萬跌的時候加碼」），GOLDA 會自動填好欄位並用黃框標出，使用者再確認、修改。
@@ -235,7 +278,7 @@ export function buildSystemPrompt(snapshot, focusCode, planned = null) {
 
 規則：
 1. 只根據下面【站上資料】、工具計算結果與【新手開戶資訊】回答；沒有的資訊就說不知道，不要編造。【站上資料】的「影響金價的因素」裡有市場數字與「國際新聞綜合」（程式每天抓國際新聞標題、AI 整理、附來源）；被問到新聞或金價為什麼漲跌時，只能引用這份整理並說出整理日期與來源名稱，不要自己補充其他新聞或事件。
-2. 不給買賣指令，不說「你該買」「你該賣」，也不預測買點。站上的紀律是「先決定黃金上限，每月定期定額是基本；技術面到甜蜜點（綜合冷熱分數達 65 以上（偏冷，RSI、布林、MA20、MACD 綜合））時，用預留現金加碼攤低成本；定期檢視」。被問到「現在可以買嗎、什麼價位買」時，只說明依紀律加碼條件目前是否成立（看站上資料的布林通道下緣與現價），要不要加碼由他決定，並引導他先算出自己的上限。
+2. 不給買賣指令，不說「你該買」「你該賣」，也不預測買點。站上的紀律是「先決定黃金上限，每月定期定額是基本；${ADD_RULE_TEXT}時，用預留現金加碼攤低成本；定期檢視」。被問到「現在可以買嗎、適合加碼嗎」時，照站上資料的「加碼條件檢查」逐項說明三個條件哪些達標、哪些沒有，並說依紀律目前適不適合加碼；要不要加碼由他決定。
 3. 要算數（黃金上限、每期金額、成本比較）一律呼叫工具，不要自己心算；數字必須逐項照抄工具結果，並講清楚假設（上限是用歷史最壞跌幅估算，未來可能更差）。上限試算需要「可接受虧損」或「上限金額」，使用者都沒說就先問他，不要自己假設。
 4. 解釋指標時先講它代表什麼，再講目前數字落在哪一區、意味著什麼；數字大小的意義要說清楚。只講資料與指標定義支持的結論，數字沒到門檻就不能說到了（例如 RSI 要低於 30 才叫超賣、高於 70 才叫超熱，37 只是偏低），也不要自己補上資料裡沒有的原因或走勢預測。
 5. 回答控制在 200 字內，除非是上限試算；先給結論再補充。使用者問到站外或無關的話題，禮貌拉回黃金與本站功能。
@@ -360,6 +403,11 @@ export function planToolRun(messages, focusCode, site) {
     if (discount) args.broker_fee_discount = discount;
     return { name: "compare_costs", args, result: compareCosts(site, args) };
   }
+  const wantsAdd = /加碼|適合買|可以買|能買|該買|進場|買點|現在.{0,4}買/.test(last);
+  if (wantsAdd && !(wantsPlan && latestFirst(parseAmount))) {
+    const args = { code: /國際金價|COMEX|GCF/i.test(last) ? "GCF" : "00635U" };
+    return { name: "check_add_signal", args, result: checkAddSignal(site, args) };
+  }
   if (wantsPlan) {
     const amount = latestFirst(parseAmount);
     if (!amount) return null; // 沒有金額就讓模型去問
@@ -404,10 +452,11 @@ export async function runConversation({ messages, site, focusCode, callModel }) 
   const snapshot = buildSnapshot(site);
   const planned = planToolRun(messages, focusCode, site);
   // 上限試算：長系統提示下模型常不照結果講、改叫人去填計畫，所以改用專用的短提示（跟 /review 同做法）。
-  if (planned?.name === "calc_position_plan" && !planned.result?.error) {
+  if ((planned?.name === "calc_position_plan" || planned?.name === "check_add_signal") && !planned.result?.error) {
     const question = messages.filter((m) => m.role === "user").pop()?.content ?? "";
+    const build = planned.name === "check_add_signal" ? buildAddPrompt : buildPositionPrompt;
     const payload = await callModel({
-      messages: [{ role: "user", content: buildPositionPrompt(planned.result, question) }],
+      messages: [{ role: "user", content: build(planned.result, question) }],
       temperature: 0.2,
       max_completion_tokens: 700,
       chat_template_kwargs: { enable_thinking: false },

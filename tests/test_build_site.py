@@ -118,9 +118,9 @@ def test_build_payload_includes_00635u_and_intl_gold_only():
     assert intl_gold["asset_class"] == "commodity_futures"
     assert intl_gold["pullback_scale"] == 1.0
     assert intl_gold["quote_delay_note"]
-    # 6 macro fixture points isn't enough for the 30-day relative_position
+    # 6 macro fixture points isn't enough for the 61-day add_signal window
     # window; it's expected to be None, not the schema key being missing.
-    assert "relative_position" in intl_gold["indicators"]
+    assert "add_signal" in intl_gold["indicators"]
     assert intl_gold["latest"]["close"] == macro_gold.points[-1].close
     assert "passbook" not in intl_gold
 
@@ -377,12 +377,13 @@ def test_render_html_includes_new_indicator_cards_and_divergence():
     )
     html = render_html(payload)
 
-    assert 'key: "volatility_squeeze"' in html
-    assert 'key: "relative_position"' in html
+    assert 'key: "vol_ratio"' in html
+    assert 'key: "macd_turn"' in html
+    assert "renderAddCheck(target)" in html
     assert "macro.divergence" in html
 
 
-def test_render_html_shows_all_six_indicators_together():
+def test_render_html_shows_all_five_indicators_together():
     # Horizon tabs were removed: the discipline card's own signal checks
     # (trend_intact needs MA20, macd_golden_cross needs MACD) reference
     # indicators regardless of which "horizon" a user might have been on,
@@ -397,17 +398,11 @@ def test_render_html_shows_all_six_indicators_together():
     )
     html = render_html(payload)
 
-    for key in (
-        "rsi14",
-        "bollinger",
-        "volatility_squeeze",
-        "relative_position",
-        "ma20",
-        "macd",
-    ):
+    for key in ("rsi14", "bollinger", "vol_ratio", "ma20", "macd_turn"):
         assert f'key: "{key}"' in html
+    assert 'key: "relative_position"' not in html
     # 每個指標都要有一句白話說明，且用色帶標出「數字大小落在哪一區」。
-    assert html.count("plain:") >= 6
+    assert html.count("plain:") >= 5
     assert "renderIndicatorCard(spec)" in html
     assert "makeZoneBar(spec.zones, spec.pos)" in html
     # The old horizon-tab mechanism should be gone entirely, not just unused.
@@ -500,7 +495,26 @@ def test_build_payload_includes_technical_score():
     assert ts is not None
     assert "composite" in ts
     assert "label" in ts
-    assert set(ts["scores"].keys()) == {"rsi14", "bollinger", "ma20", "macd"}
+    assert set(ts["scores"].keys()) == {"rsi14", "bollinger"}
+    # 樣本只有幾十天，算不出 60 日波動：add_signal 要回 None，不能硬算
+    assert payload["targets"]["00635U"]["indicators"]["add_signal"] is None
+    assert payload["targets"]["00635U"]["indicators"]["bollinger"]["z"] is not None
+
+
+def test_add_signal_requires_all_three_checks():
+    from gold_research.indicators import add_signal
+
+    # 慢慢漲 70 天後連續急跌，最後一天小反彈：RSI 低、MACD 柱回升、波動放大
+    closes = [100 + i * 0.2 for i in range(70)]
+    for drop in (3, 4, 3, 5, 4, 3):
+        closes.append(closes[-1] - drop)
+    closes.append(closes[-1] + 6)
+    sig = add_signal(closes)
+    assert sig["rsi_ok"] and sig["macd_turn_ok"] and sig["vol_ok"]
+    assert sig["met"] == 3 and sig["all_ok"] is True
+    flat = add_signal([100 + i * 0.2 for i in range(80)])
+    assert flat["rsi_ok"] is False and flat["all_ok"] is False
+    assert add_signal([100.0] * 30) is None
 
 
 def test_build_payload_uses_realtime_quote_when_available():

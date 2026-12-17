@@ -14,23 +14,40 @@ export const RISK_REF = {
 // 定期定額是計畫主體：客戶自訂每月扣款金額，每月一定執行；扣完定期定額額度就回顧計畫。
 // 黃金上限已包含預留加碼現金：定期定額額度＝上限 − 預留加碼現金；「目前已投入」包含加碼。
 
-// 定期定額＋技術加碼（research/backtest_v6.py）：綜合冷熱分數 ≥ 65（偏冷）時加碼，
+// 定期定額＋短線加碼（research/backtest_short.py）：三個條件全部達標才加碼——
+// RSI14 ≤ 40（跌多了）、MACD 柱狀體比前一天高（跌勢減弱）、近 10 日報酬標準差 > 近 60 日（波動放大）。
 // 次數不限、每次金額由客戶自訂（用到預留現金用完）；兩次至少隔 10 個已確認交易日；加碼現金從上限裡預留，沒用到就留著。
-// 回測：比「同次數隨機加碼」好（勝率約 61%），但整體報酬與全部定期定額差不多。
-export const EXTRA_RULE = { gapSessions: 10, coldScore: 65 };
+export const EXTRA_RULE = { gapSessions: 10 };
+export const ADD_RULE_TEXT = "RSI14 ≤ 40、MACD 柱狀體比前一天高、近 10 日波動大於近 60 日，三個全部達標";
+export const ADD_BACKTEST_NOTE = "回測（扣交易成本，出場＝漲回 20 日均線、跌 5% 停損或抱滿 20 天）：國際金價 20 年出現 37 次，平均每筆約 +1.5%、約 8 成賺錢；00635U 近 10 年 18 次，平均約 +1.2%（後 5 年降到 +0.5%）。一年約 2 次、樣本少，不保證未來有效。";
 
-// 加碼條件：綜合冷熱分數（建站依已確認收盤價算出的 RSI、布林、MA20、MACD 平均）≥ 65（只描述條件是否成立，不是買賣指令）。
+const r2 = (v, d) => (Number.isFinite(v) ? Math.round(v * 10 ** d) / 10 ** d : null);
+
+// 三個條件各自的現況（建站依已確認收盤價算出的 indicators.add_signal）；只描述條件是否成立，不是買賣指令。
+export function addConditions(target) {
+  const sig = target?.indicators?.add_signal;
+  if (!sig) return null;
+  return {
+    條件: [
+      { 名稱: "跌多了", 指標: "RSI14", 現值: r2(sig.rsi14, 1), 門檻: "≤ 40", 達標: !!sig.rsi_ok },
+      { 名稱: "跌勢減弱", 指標: "MACD 柱狀體", 現值: r2(sig.macd_hist, 3), 前一天: r2(sig.macd_hist_prev, 3), 門檻: "比前一天高", 達標: !!sig.macd_turn_ok },
+      { 名稱: "波動放大", 指標: "近10日÷近60日標準差", 現值: r2(sig.vol_ratio, 2), 門檻: "> 1", 達標: !!sig.vol_ok },
+    ],
+    達標數: sig.met,
+    三個都達標: !!sig.all_ok,
+  };
+}
+
 export function extraSignal(target, lastExtraDate, used = 0) {
   const chart = target?.chart ?? [];
   const price = chart.at(-1)?.close ?? (target?.latest?.is_realtime ? null : target?.latest?.close);
-  const score = target?.indicators?.technical_score?.composite;
-  if (!Number.isFinite(price) || !Number.isFinite(score)) return null;
-  const cold = score >= EXTRA_RULE.coldScore;
+  const cond = addConditions(target);
+  if (!Number.isFinite(price) || !cond) return null;
   const sessions = new Set(chart.filter(p => Number.isFinite(p.close) && p.trading_date > lastExtraDate).map(p => p.trading_date));
   const gapOk = lastExtraDate ? sessions.size >= EXTRA_RULE.gapSessions : used === 0;
-  return { 收盤價: price, 綜合冷熱分數: Math.round(score), 偏冷門檻: EXTRA_RULE.coldScore, 達到偏冷: cold,
-    ...(lastExtraDate ? {已確認交易日數: sessions.size} : {}),
-    加碼條件成立: cold && gapOk };
+  return { 收盤價: price, ...cond,
+    ...(lastExtraDate ? {距上次加碼已確認交易日數: sessions.size, 間隔已滿10日: gapOk} : {}),
+    加碼條件成立: cond.三個都達標 && gapOk };
 }
 
 const TRADABLE = ["00635U"];
@@ -154,7 +171,7 @@ export function calcPositionPlan(site, args) {
       已用次數: extraUsed,
       還沒用的加碼現金: round(left),
       ...(actual > 0 ? { 還可以加碼約幾次: Math.floor((left + 1e-8) / actual) } : {}),
-      條件: "綜合冷熱分數 ≥ 65（偏冷）；次數不限，兩次至少隔 10 個已確認交易日；沒用到的現金就留著",
+      條件: ADD_RULE_TEXT + "；次數不限，兩次至少隔 10 個已確認交易日；沒用到的現金就留著",
       說明: "加碼是單筆下單，用上限裡預留的現金，不影響每月定期定額；目前已投入包含加碼",
     };
     const sig = extraSignal(target, args?.lastExtraDate, extraUsed);
