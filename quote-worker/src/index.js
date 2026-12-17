@@ -13,6 +13,7 @@ import {
   buildPayload,
   formatTaipeiDate,
   isTwseSession,
+  parseTbbDayPage,
   parseTwsePayload,
   parseYahooChart,
 } from "./quotes.js";
@@ -32,6 +33,8 @@ const CACHE_SECONDS = 10;
 const UPSTREAM_TIMEOUT_MS = 8000;
 const TWSE_URL = "https://mis.twse.com.tw/stock/api/getStockInfo.jsp";
 const YAHOO_URL = "https://query1.finance.yahoo.com/v8/finance/chart/GC=F?interval=1m&range=1d";
+// 台企銀黃金存摺當日牌價（公開頁，不需登入、沒有驗證）：只當國內銀行金價參考顯示。
+const TBB_DAY_PRICE_URL = "https://ebank.tbb.com.tw/nb3/GOLD/OUT/PASSBOOK/day_price_query";
 
 const CORS_HEADERS = {
   "Access-Control-Allow-Origin": "*",
@@ -143,16 +146,33 @@ async function fetchTwse(now, { kv, sleep = delay } = {}) {
   }
 }
 
+// 台企銀牌價不必每 10 秒問一次銀行：邊緣快取 30 秒；加上回應快取 10 秒、網頁每 15 秒輪詢，銀行掛新牌價後 1 分鐘內上畫面。
+async function fetchTbbGold() {
+  const response = await fetch(TBB_DAY_PRICE_URL, {
+    headers: { "User-Agent": "Mozilla/5.0", "Accept-Language": "zh-TW,zh;q=0.9" },
+    signal: AbortSignal.timeout(UPSTREAM_TIMEOUT_MS),
+    cf: { cacheTtl: 30, cacheEverything: true },
+  });
+  if (!response.ok) throw new Error(`TBB HTTP ${response.status}`);
+  return parseTbbDayPage(await response.text());
+}
+
 async function fetchIntlGold() {
   return parseYahooChart(await fetchJson(YAHOO_URL));
 }
 
 // 各來源獨立失敗：TWSE 掛了不影響國際金價，反之亦然。
 export async function loadPayload(now = new Date(), options = {}) {
-  const [twse, gold] = await Promise.allSettled([fetchTwse(now, options), fetchIntlGold()]);
+  const [twse, gold, tbb] = await Promise.allSettled([fetchTwse(now, options), fetchIntlGold(), fetchTbbGold()]);
   if (twse.status === "rejected") console.error("TWSE failed:", String(twse.reason));
   if (gold.status === "rejected") console.error("Yahoo failed:", String(gold.reason));
-  return buildPayload(twse.status === "fulfilled" ? twse.value : {}, gold.status === "fulfilled" ? gold.value : null, now);
+  if (tbb.status === "rejected") console.error("TBB failed:", String(tbb.reason));
+  return buildPayload(
+    twse.status === "fulfilled" ? twse.value : {},
+    gold.status === "fulfilled" ? gold.value : null,
+    now,
+    tbb.status === "fulfilled" ? tbb.value : null,
+  );
 }
 
 // 最近一次建站結果（回檔高點、MA20、起漲前低等）。公開檔案，邊緣快取 5 分鐘。

@@ -56,6 +56,10 @@
   .tcard-name { font-size: 13px; color: var(--text-soft); }
   .tcard-row { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; margin: 2px 0 6px; flex-wrap: wrap; }
   .tcard-price { font-size: 26px; font-weight: 700; letter-spacing: -0.01em; }
+  .tcard.ref { cursor: default; background: var(--cream-2, #f4f6fa); border-style: dashed; }
+  .tcard.ref:hover { border-color: var(--line); }
+  .ref-unit { font-size: 12.5px; color: var(--text-soft); }
+  .ref-note { display: block; font-size: 12px; color: var(--text-soft); }
   .chg { font-size: 14px; font-weight: 700; white-space: nowrap; }
   .chg.up { color: var(--up); }
   .chg.down { color: var(--down); }
@@ -628,7 +632,27 @@ function renderTargetTabs() {
     btn.addEventListener("click", () => renderTarget(code));
     bar.appendChild(btn);
   });
+  const bank = renderBankRef();
+  if (bank) bar.appendChild(bank);
   updateTabActiveState();
+}
+
+// 台企銀黃金存摺牌價：只當國內銀行金價參考，不是可點選的分析標的，也不進加碼條件或購買計畫。
+// 銀行營業時間內一天掛牌多次；Worker 每次輪詢帶回最新一筆。
+let bankQuote = null;
+function renderBankRef() {
+  const q = bankQuote;
+  if (!q || !(q.close > 0) || !/^\d{8}$/.test(q.quote_date || "")) return null;
+  const card = el("div", { className: "tcard ref" });
+  card.appendChild(el("div", { className: "tcard-name", textContent: "台企銀黃金存摺　參考" }));
+  const row = el("div", { className: "tcard-row" });
+  row.appendChild(el("span", { className: "tcard-price", textContent: q.close.toLocaleString("en-US") }));
+  row.appendChild(el("span", { className: "ref-unit", textContent: "元／公克（賣出）" }));
+  card.appendChild(row);
+  const day = q.quote_date.slice(4, 6) + "/" + q.quote_date.slice(6, 8);
+  card.appendChild(el("span", { className: "ref-note", textContent:
+    "買進 " + Number(q.buy).toLocaleString("en-US") + "｜" + day + " " + String(q.quote_time).slice(0, 5) + " 掛牌" }));
+  return card;
 }
 
 function updateTabActiveState() {
@@ -2374,6 +2398,7 @@ function applyCachedQuotes() {
     for (const [code, quote] of Object.entries(cached?.quotes || {})) {
       if (applyLiveQuote(SITE_DATA.targets[code], quote)) latestOverlay[code] = quote;
     }
+    if (cached?.quotes?.TBBGOLD) bankQuote = cached.quotes.TBBGOLD;
   } catch { /* 沒有快取或瀏覽器不給用：照常等即時報價 */ }
 }
 function saveCachedQuotes(fresh) {
@@ -2397,6 +2422,7 @@ function refreshLiveQuotes() {
           const target = SITE_DATA.targets[code];
           if (applyLiveQuote(target, fresh.quotes[code])) latestOverlay[code] = fresh.quotes[code];
         });
+        if (fresh.quotes.TBBGOLD) bankQuote = fresh.quotes.TBBGOLD;
         saveCachedQuotes(fresh.quotes);
       }
       // 就算這次沒有任何標的的報價值真的變，查核時間本身也是新的，

@@ -222,6 +222,11 @@
             <span class="tick-price">—<span class="tick-unit">元</span></span>
             <span class="tick-note"></span>
           </div>
+          <div class="tick" data-code="TBBGOLD">
+            <span class="tick-name">台企銀黃金存摺（參考）</span>
+            <span class="tick-price">—<span class="tick-unit">元／公克</span></span>
+            <span class="tick-note"></span>
+          </div>
         </div>
         <div class="signal" id="signal" aria-live="polite">
           <div class="signal-head">
@@ -313,10 +318,16 @@
       offer("00635U", at, t.close, "盤中報價　" + at.slice(5, 16));
     }
     if (g) offer("GCF", String(g.quote_time), g.close, "約延遲 10 分鐘　" + String(g.quote_time).slice(5));
+    var b = quotes && quotes.TBBGOLD;
+    if (b && /^\d{8}$/.test(b.quote_date || "")) {
+      var bt = b.quote_date.replace(/(\d{4})(\d{2})(\d{2})/, "$1-$2-$3") + " " + b.quote_time;
+      offer("TBBGOLD", bt, b.close, "賣出價｜買進 " + fmt(b.buy, 0) + "　" + bt.slice(5, 16) + " 掛牌");
+    }
   }
   function draw() {
     if (best["00635U"]) show("00635U", best["00635U"].close, 2, best["00635U"].note);
     if (best.GCF) show("GCF", best.GCF.close, 2, best.GCF.note);
+    if (best.TBBGOLD) show("TBBGOLD", best.TBBGOLD.close, 0, best.TBBGOLD.note);
   }
   function drawSignal(sig) {
     var box = document.getElementById("signal");

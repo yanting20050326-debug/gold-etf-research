@@ -922,3 +922,14 @@ def test_comex_minute_quote_keeps_a_reference_close_for_the_change_percent(tmp_p
     assert (same_session["close"], same_session["prev_close"]) == (4170.0, 4130.0)
     next_session = build("2026-12-07 07:05", 4210.0, after_close)
     assert (next_session["close"], next_session["prev_close"]) == (4210.0, 4200.0)
+
+
+def test_pages_show_tbb_passbook_as_reference_only():
+    """台企銀黃金存摺牌價只當參考：儀表板與封面都顯示，但不是可點選的分析標的。"""
+    from pathlib import Path
+
+    dash = Path("static/dashboard_template.html").read_text(encoding="utf-8")
+    cover = Path("static/cover.html").read_text(encoding="utf-8")
+    assert "renderBankRef" in dash and "TBBGOLD" in dash
+    assert 'data-code="TBBGOLD"' in cover
+    assert "台企銀黃金存摺" in cover
