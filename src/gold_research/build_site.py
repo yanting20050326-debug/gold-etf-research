@@ -42,7 +42,6 @@ from gold_research.indicators import (
     macd_golden_cross,
     momentum_stabilizing,
     prior_swing_low,
-    price_position_score,
     pullback_stage,
     relative_strength_index,
     simple_moving_average,
@@ -165,11 +164,6 @@ def _compute_indicators(closes: list[float], pullback_scale: float = 1.0) -> dic
         "pullback_stage": pullback_stage(closes, 30, threshold_scale=pullback_scale),
         "prior_low": prior_low,
         "prior_low_broken": prior_low_broken,
-        "technical_score": price_position_score(
-            close=closes[-1],
-            rsi14=rsi14[-1],
-            bollinger={"upper": bands["upper"][-1], "lower": bands["lower"][-1]},
-        ),
         "stage_signals": {
             "trend_intact": (
                 False
@@ -272,11 +266,7 @@ def _build_twse_target(
     own_change_pct = _pct_change(
         bars[-2].close if len(bars) >= 2 else None, latest_bar.close
     )
-    technical_label = (
-        indicators["technical_score"]["label"]
-        if indicators["technical_score"]
-        else None
-    )
+    technical_label = _add_signal_label(indicators["add_signal"])
     ai_summary = generate_daily_summary(
         meta["display_name"],
         own_change_pct,
@@ -350,11 +340,7 @@ def _build_tbb_target(
     last_date, last_price = series[-1]
     prev_price = series[-2][1] if len(series) >= 2 else None
     indicators = _compute_indicators(closes)
-    technical_label = (
-        indicators["technical_score"]["label"]
-        if indicators["technical_score"]
-        else None
-    )
+    technical_label = _add_signal_label(indicators["add_signal"])
     ai_summary = generate_daily_summary(
         TBB_META["display_name"],
         _pct_change(prev_price, last_price),
@@ -454,11 +440,7 @@ def _build_intl_gold_target(
     own_change_pct = _pct_change(
         points[-2].close if len(points) >= 2 else None, latest_point.close
     )
-    technical_label = (
-        indicators["technical_score"]["label"]
-        if indicators["technical_score"]
-        else None
-    )
+    technical_label = _add_signal_label(indicators["add_signal"])
     ai_summary = generate_daily_summary(
         INTL_GOLD_META["display_name"],
         own_change_pct,
@@ -683,8 +665,16 @@ def _fetch_published_site_data() -> dict:
         return {}
 
 
+def _add_signal_label(sig: dict | None) -> str | None:
+    """給每日 AI 摘要用的技術面狀態：三個短線加碼條件達標幾個。"""
+    if not sig:
+        return None
+    head = "加碼條件三個都達標" if sig["all_ok"] else f"加碼條件達標 {sig['met']}/3"
+    return head + "（RSI14 ≤ 40、MACD 柱狀體回升、近期波動放大）"
+
+
 def _refresh_stale_indicators(code: str, target: dict) -> None:
-    """沿用已發布資料時，用 Yahoo 的日收盤重算加碼條件與冷熱分數，讓新指標不必等下一次盤中建站。
+    """沿用已發布資料時，用 Yahoo 的日收盤重算加碼條件，讓新指標不必等下一次盤中建站。
 
     已發布的 chart 只留近幾十天，不夠算 60 日波動；抓不到就保留原本的指標。
     """
@@ -698,8 +688,9 @@ def _refresh_stale_indicators(code: str, target: dict) -> None:
         return
     fresh = _compute_indicators(closes, target.get("pullback_scale", 1.0))
     ind = target.setdefault("indicators", {})
-    for key in ("technical_score", "add_signal", "bollinger"):
+    for key in ("add_signal", "bollinger"):
         ind[key] = fresh[key]
+    ind.pop("technical_score", None)
     ind.pop("volatility_squeeze", None)
     ind.pop("relative_position", None)
 

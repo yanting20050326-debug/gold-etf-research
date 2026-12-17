@@ -89,9 +89,6 @@ export function summarizeTarget(target) {
     MA20: orNull(ind.ma20, 2),
     布林通道: ind.bollinger ? { 下緣: orNull(ind.bollinger.lower, 2), 上緣: orNull(ind.bollinger.upper, 2) } : null,
     布林Z值: orNull(ind.bollinger?.z, 2),
-    冷熱分數_價格位置: ind.technical_score
-      ? { 分數: round(ind.technical_score.composite, 0), 結論: ind.technical_score.label, 說明: "RSI 與布林位置各半；分數越高越偏冷（價格在低檔）。只描述位置，不是加碼條件" }
-      : null,
     加碼條件檢查: addConditions(target),
     今日AI推測: target.ai_summary?.text ?? null,
   };

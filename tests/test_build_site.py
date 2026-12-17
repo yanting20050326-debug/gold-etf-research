@@ -491,11 +491,8 @@ def test_build_payload_includes_technical_score():
         macro_fx,
         datetime(2026, 8, 20, tzinfo=UTC),
     )
-    ts = payload["targets"]["00635U"]["indicators"]["technical_score"]
-    assert ts is not None
-    assert "composite" in ts
-    assert "label" in ts
-    assert set(ts["scores"].keys()) == {"rsi14", "bollinger"}
+    # 冷熱分數已移除：RSI 與布林都另外顯示，加碼看三個條件
+    assert "technical_score" not in payload["targets"]["00635U"]["indicators"]
     # 樣本只有幾十天，算不出 60 日波動：add_signal 要回 None，不能硬算
     assert payload["targets"]["00635U"]["indicators"]["add_signal"] is None
     assert payload["targets"]["00635U"]["indicators"]["bollinger"]["z"] is not None
@@ -714,7 +711,8 @@ def test_render_html_includes_score_panel_and_realtime_price():
     )
     html = render_html(payload)
 
-    assert "renderTechnicalScore(target)" in html
+    assert "renderAddCheck(target)" in html
+    assert "renderTechnicalScore" not in html
     assert "score-big" in html
     assert "priceInfo(target)" in html
     assert "target.latest.is_realtime" in html

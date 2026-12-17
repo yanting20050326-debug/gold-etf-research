@@ -408,34 +408,6 @@ ADD_VOL_SHORT = 10
 ADD_VOL_LONG = 60
 
 
-def price_position_score(
-    close: float,
-    rsi14: float | None,
-    bollinger: dict[str, float | None],
-) -> dict | None:
-    """冷熱分數（只衡量價格位置）：RSI14 與布林通道位置各佔一半，0~100，越高越偏冷。
-
-    RSI、布林、MA20 乖離、30 天位置彼此相關約 0.9 以上（research/backtest_short.py 研究），
-    平均起來等於同一件事算好幾次，所以只留兩項。加碼與否不看這個分數，看 add_signal。
-    """
-    scores: dict[str, float] = {}
-    if rsi14 is not None:
-        scores["rsi14"] = _clamp(100 - rsi14)
-    upper, lower = bollinger.get("upper"), bollinger.get("lower")
-    if upper is not None and lower is not None and upper != lower:
-        scores["bollinger"] = _clamp(100 - (close - lower) / (upper - lower) * 100)
-    if not scores:
-        return None
-    composite = sum(scores.values()) / len(scores)
-    if composite >= 65:
-        label = "價格偏冷"
-    elif composite >= 35:
-        label = "價格中性"
-    else:
-        label = "價格偏熱"
-    return {"scores": scores, "composite": composite, "label": label}
-
-
 def add_signal(closes: list[float]) -> dict | None:
     """短線加碼條件（三個全部達標才算成立；research/backtest_short.py）：
 

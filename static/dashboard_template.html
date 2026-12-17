@@ -103,10 +103,15 @@
   .ind-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
   .ind { background: #fff; border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; display: flex; flex-direction: column; gap: 4px; }
   .ind-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; }
-  .ind-name { font-size: 15px; font-weight: 700; }
+  .ind-name { font-size: 15px; font-weight: 700; white-space: nowrap; }
+  .ind-grid.two { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .ind-group { display: flex; align-items: baseline; gap: 8px; margin: 4px 0 8px; }
+  .ind-group b { font-size: 14px; }
+  .ind-group small { font-size: 12px; color: var(--text-soft); }
+  .ind-grid + .ind-group { margin-top: 16px; }
   .ind-name small { display: block; font-size: 12px; font-weight: 400; color: var(--text-soft); }
   .ind-value { font-size: 30px; font-weight: 700; line-height: 1.1; text-align: right; white-space: nowrap; }
-  .ind-sub { font-size: 12.5px; color: var(--text-soft); text-align: right; }
+  .ind-sub { font-size: 12.5px; color: var(--text-soft); text-align: right; margin-top: -2px; font-variant-numeric: tabular-nums; }
   .zonewrap { position: relative; margin-top: 8px; }
   .zonebar { display: flex; height: 10px; border-radius: 5px; overflow: hidden; }
   .zone.cold { background: var(--cold-bar); }
@@ -357,7 +362,7 @@
     .tcard-price { font-size: 19px; }
     .tcard-row { flex-direction: column; align-items: flex-start; gap: 0; }
     .tcard .chip { font-size: 11px; padding: 1px 7px; }
-    .ind-grid { grid-template-columns: 1fr; }
+    .ind-grid, .ind-grid.two { grid-template-columns: 1fr; }
     .hero-price .num { font-size: 34px; }
     .brand-sub { display: none; }
   }
@@ -389,11 +394,6 @@ const SITE_DATA = __DATA__;
 const SHORT_NAMES = {
   GCF: "國際金價 COMEX",
   "00635U": "元大S&P黃金",
-};
-const SCORE_ITEM_LABELS = { rsi14: "RSI", bollinger: "布林" };
-const SCORE_ITEM_NOTES = {
-  rsi14: "100 − RSI14：近 14 天跌得比漲得多，分數就高",
-  bollinger: "100 − 在通道中的位置：越靠下緣分數越高",
 };
 
 // 黃金購買紀律 v3（docs/分批紀律_v2_設計稿.md）：先決定上限、再選進場方式、定期檢視。
@@ -870,7 +870,7 @@ function rsiSpec(target) {
   const v = target.indicators.rsi14;
   const spec = {
     key: "rsi14",
-    title: "漲跌力道",
+    title: "跌多了嗎",
     tag: "RSI14",
     plain: "看最近 14 天是漲得多還是跌得多。數字越大越熱、越小越冷；≤ 40 是加碼條件之一。",
     zones: [
@@ -895,7 +895,7 @@ function ma20Spec(target) {
   const price = target.latest.close;
   const spec = {
     key: "ma20",
-    title: "中期趨勢",
+    title: "出場參考線",
     tag: "MA20 月均線",
     plain: "最近 20 天的平均價。短線加碼後的出場參考：漲回這條線附近就是一個段落。",
     zones: [
@@ -918,8 +918,8 @@ function bollingerSpec(target) {
   const price = target.latest.close;
   const spec = {
     key: "bollinger",
-    title: "價格貴不貴",
-    tag: "布林通道",
+    title: "區間位置",
+    tag: "布林通道・Z 值",
     plain: "用近 20 天平均 ± 2 個標準差畫出「正常波動範圍」。Z 值＝離平均幾個標準差，−1σ 以下算偏低、−2σ 是下緣。",
     zones: [
       { w: 20, cls: "cold", label: "近下緣" },
@@ -971,8 +971,8 @@ function volSpec(target) {
   const sig = target.indicators.add_signal;
   const spec = {
     key: "vol_ratio",
-    title: "波動有沒有放大",
-    tag: "10 日 ÷ 60 日標準差",
+    title: "波動放大了嗎",
+    tag: "10 日÷60 日標準差",
     plain: "近 10 天每日漲跌的標準差 ÷ 近 60 天的。大於 1＝最近震得比平常兇，急跌後比慢慢陰跌更容易反彈。加碼條件之一。",
     zones: [
       { w: 50, cls: "mid", label: "平常 ≤1" },
@@ -981,7 +981,7 @@ function volSpec(target) {
   };
   if (!sig || !Number.isFinite(sig.vol_ratio)) return Object.assign(spec, { value: "資料不足" });
   spec.value = fmt(sig.vol_ratio, 2);
-  spec.sub = "10 日 " + fmt(sig.vol_short * 100, 2) + "%／60 日 " + fmt(sig.vol_long * 100, 2) + "%";
+  spec.sub = "10 日 " + fmt(sig.vol_short * 100, 2) + "%｜60 日 " + fmt(sig.vol_long * 100, 2) + "%";
   spec.pos = clamp(sig.vol_ratio / 2, 0, 1);
   if (sig.vol_ok) Object.assign(spec, { tone: "cold", verdict: "波動放大（條件達標）" });
   else spec.verdict = "波動平常（條件未達標）";
@@ -994,11 +994,9 @@ function renderIndicatorCard(spec) {
   const name = el("div", { className: "ind-name", textContent: spec.title });
   name.appendChild(el("small", { textContent: spec.tag }));
   head.appendChild(name);
-  const valueBox = el("div", {});
-  valueBox.appendChild(el("div", { className: "ind-value", textContent: spec.value }));
-  if (spec.sub) valueBox.appendChild(el("div", { className: "ind-sub", textContent: spec.sub }));
-  head.appendChild(valueBox);
+  head.appendChild(el("div", { className: "ind-value", textContent: spec.value }));
   card.appendChild(head);
+  if (spec.sub) card.appendChild(el("div", { className: "ind-sub", textContent: spec.sub }));
   if (spec.pos !== undefined) card.appendChild(makeZoneBar(spec.zones, spec.pos));
   if (spec.verdict) card.appendChild(el("p", { className: "verdict " + (spec.tone || ""), textContent: spec.verdict }));
   card.appendChild(el("p", { className: "plain", textContent: spec.plain }));
@@ -1008,7 +1006,7 @@ function renderIndicatorCard(spec) {
 function renderIndicatorSection(target) {
   const section = el("div", {});
   const head = el("div", { className: "section-head" });
-  head.appendChild(el("h2", { textContent: "五個指標，一句話看懂" }));
+  head.appendChild(el("h2", { textContent: "五個指標" }));
   const legend = el("div", { className: "legend" });
   [["#b5cbe6", "偏冷（價格偏低）"], ["#e2e8f0", "正常"], ["#f4a3a3", "偏熱（價格偏高）"]].forEach((item) => {
     const span = el("span", {});
@@ -1020,63 +1018,20 @@ function renderIndicatorSection(target) {
   });
   head.appendChild(legend);
   section.appendChild(head);
-  const grid = el("div", { className: "ind-grid" });
-  [rsiSpec, macdSpec, volSpec, bollingerSpec, ma20Spec].forEach((build) => {
-    grid.appendChild(renderIndicatorCard(build(target)));
+  [["加碼看這三個", "三個全部達標才加碼", [rsiSpec, macdSpec, volSpec], "ind-grid"],
+   ["價格位置與出場參考", "不計入加碼條件", [bollingerSpec, ma20Spec], "ind-grid two"]].forEach(([title, hint, builds, cls]) => {
+    const sub = el("p", { className: "ind-group" });
+    sub.appendChild(el("b", { textContent: title }));
+    sub.appendChild(el("small", { textContent: hint }));
+    section.appendChild(sub);
+    const grid = el("div", { className: cls });
+    builds.forEach((build) => grid.appendChild(renderIndicatorCard(build(target))));
+    section.appendChild(grid);
   });
-  section.appendChild(grid);
   return section;
 }
 
 // ---- 下排：綜合分數、AI、美元 ----------------------------------------
-
-function renderTechnicalScore(target) {
-  const ts = target.indicators.technical_score;
-  const card = el("div", { className: "panel" });
-  card.appendChild(el("h2", { textContent: "冷熱分數（價格位置）" }));
-  if (!ts) {
-    card.appendChild(el("p", { className: "note", textContent: "資料不足，無法計算。" }));
-    return card;
-  }
-  const big = el("div", { className: "score-big" });
-  big.appendChild(el("span", { className: "verdict " + (ts.composite >= 65 ? "cold" : ts.composite < 35 ? "hot" : ""), textContent: ts.label }));
-  const num = el("span", { className: "num", textContent: fmt(ts.composite, 0) });
-  num.appendChild(el("small", { textContent: " 分" }));
-  big.appendChild(num);
-  card.appendChild(big);
-  card.appendChild(
-    makeZoneBar(
-      [
-        { w: 35, cls: "cold", label: "偏冷（高分）" },
-        { w: 30, cls: "mid", label: "中性" },
-        { w: 35, cls: "hot", label: "偏熱（低分）" },
-      ],
-      1 - ts.composite / 100
-    )
-  );
-  // 四項各自的分數與算法，讓人看得出總分是怎麼來的
-  const rows = el("div", { className: "score-rows" });
-  Object.keys(ts.scores).forEach((key) => {
-    const v = ts.scores[key];
-    const row = el("div", { className: "score-row" });
-    row.appendChild(el("span", { className: "score-name", textContent: SCORE_ITEM_LABELS[key] || key }));
-    const bar = el("div", { className: "score-bar" });
-    bar.appendChild(el("i", { className: v >= 65 ? "cold" : v < 35 ? "hot" : "mid", style: "width:" + Math.max(2, Math.min(100, v)) + "%" }));
-    row.appendChild(bar);
-    row.appendChild(el("b", { textContent: fmt(v, 0) }));
-    row.appendChild(el("small", { textContent: SCORE_ITEM_NOTES[key] || "" }));
-    rows.appendChild(row);
-  });
-  card.appendChild(rows);
-  card.appendChild(
-    el("p", {
-      className: "note",
-      style: "margin-top:8px",
-      textContent: "RSI 與布林位置各佔一半，換成 0–100 分：分數越高＝價格越在低檔（偏冷）。只描述價格位置；要不要加碼看「加碼條件檢查」。僅供研究參考，不是進出場訊號。",
-    })
-  );
-  return card;
-}
 
 // ---- 加碼條件檢查：三個條件全部達標才算成立（research/backtest_short.py）------------------
 
@@ -1383,12 +1338,11 @@ function renderTarget(code) {
   left.appendChild(renderActionCard(target));
   left.appendChild(renderChartCard(target));
   main.appendChild(left);
-  // 右欄：六個指標 + 綜合冷熱分數。左欄（價格階段卡 + 走勢圖）比六個指標高，
+  // 右欄：五個指標 + 加碼條件檢查。左欄（價格卡 + 走勢圖）比指標區高，
   // 把分數卡放在指標下面，兩欄高度才接近，不會在右下方留一大塊空白。
   const right = el("div", { className: "stack" });
   right.appendChild(renderIndicatorSection(target));
   right.appendChild(renderAddCheck(target));
-  right.appendChild(renderTechnicalScore(target));
   main.appendChild(right);
   view.appendChild(main);
   if (SITE_DATA.market_drivers) {
