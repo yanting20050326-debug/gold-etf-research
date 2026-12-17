@@ -103,21 +103,17 @@ def test_build_payload_has_expected_schema():
     assert "candidates" not in payload
 
 
-def test_build_payload_includes_multiple_twse_targets_and_intl_gold():
+def test_build_payload_includes_00635u_and_intl_gold_only():
     macro_gold, macro_fx = _sample_macro()
     payload = build_payload(
-        {"00635U": _sample_bars(46.0), "00708L": _sample_bars(20.0)},
+        {"00635U": _sample_bars(46.0)},
         macro_gold,
         macro_fx,
         datetime(2026, 8, 20, tzinfo=UTC),
     )
 
-    assert set(payload["targets"].keys()) == {"00635U", "00708L", "GCF"}
-    assert payload["targets"]["00708L"]["asset_class"] == "leveraged_futures_etf"
-    # 00708L is a 2x-leveraged product, so its pullback-stage thresholds
-    # should be doubled relative to the unleveraged 00635U and GCF.
+    assert set(payload["targets"].keys()) == {"00635U", "GCF"}
     assert payload["targets"]["00635U"]["pullback_scale"] == 1.0
-    assert payload["targets"]["00708L"]["pullback_scale"] == 2.0
     intl_gold = payload["targets"]["GCF"]
     assert intl_gold["asset_class"] == "commodity_futures"
     assert intl_gold["pullback_scale"] == 1.0
@@ -126,7 +122,6 @@ def test_build_payload_includes_multiple_twse_targets_and_intl_gold():
     # window; it's expected to be None, not the schema key being missing.
     assert "relative_position" in intl_gold["indicators"]
     assert intl_gold["latest"]["close"] == macro_gold.points[-1].close
-    # 換算出來的「試算」存摺價已移除，改用台企銀真實牌價（TBBGOLD 標的）。
     assert "passbook" not in intl_gold
 
 

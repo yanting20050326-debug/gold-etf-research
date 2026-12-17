@@ -5,24 +5,24 @@
 <title>金羅盤</title>
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <style>
-  /* 配色取自臺灣企銀官網：橘紅主色、黃輔色、米白底、暖灰框線。
-     漲跌色維持台股慣例（漲紅跌綠），不跟品牌橘混用。 */
+  /* 科技感配色：深海軍藍頁首、電光藍主色、青色點綴、冷灰白底。
+     漲跌色維持台股慣例（漲紅跌綠），不跟品牌藍混用。 */
   :root {
-    --brand: #da3700;
-    --brand-dark: #b02e00;
-    --brand-soft: #ffead7;
-    --cream: #fffbf8;
-    --cream-2: #fff5e8;
-    --yellow: #fabe00;
-    --text: #333333;
-    --text-soft: #73625c;
-    --line: #d6d0c9;
+    --brand: #0a66ff;
+    --brand-dark: #0647b8;
+    --brand-soft: #e2edff;
+    --cream: #f3f6fb;
+    --cream-2: #eaf1fb;
+    --yellow: #00c2e0;
+    --text: #1b2433;
+    --text-soft: #5b6b82;
+    --line: #d3ddeb;
     --up: #c62828;
     --down: #287d3a;
-    --cold: #4a6f8f;
-    --cold-bar: #b8c7d6;
-    --mid-bar: #e9e2d9;
-    --hot-bar: #f2a58a;
+    --cold: #3d6a9a;
+    --cold-bar: #b5cbe6;
+    --mid-bar: #e2e8f0;
+    --hot-bar: #f4a3a3;
     --ok-bg: #e8f3ea;
     --ok: #1f6b30;
   }
@@ -31,7 +31,7 @@
   a { color: var(--brand-dark); }
   h1, h2, h3, p { margin: 0; }
 
-  .topbar { background: var(--brand); color: #fff; }
+  .topbar { background: linear-gradient(90deg, #0a1628 0%, #0f2a52 60%, #123a6e 100%); color: #fff; border-bottom: 2px solid var(--yellow); box-shadow: 0 2px 14px rgba(0, 194, 224, 0.18); }
   .topbar-inner { max-width: 1240px; margin: 0 auto; padding: 10px 16px; display: flex; justify-content: space-between; align-items: center; gap: 12px; }
   .topbar h1 { display: inline; font-size: 22px; font-weight: 700; }
   .brand-sub { font-size: 12px; letter-spacing: 0.25em; opacity: 0.85; margin-left: 10px; }
@@ -40,7 +40,7 @@
   .home:hover { background: rgba(255, 255, 255, 0.16); opacity: 1; }
   .home:focus-visible, .plan-link:focus-visible { outline: 3px solid var(--yellow); outline-offset: 2px; }
   .topbar-right { display: flex; align-items: center; gap: 14px; }
-  .plan-link { color: var(--brand-dark); background: var(--yellow); text-decoration: none; font-size: 13px; font-weight: 700; padding: 5px 12px; border-radius: 999px; white-space: nowrap; }
+  .plan-link { color: #0a1628; background: var(--yellow); text-decoration: none; font-size: 13px; font-weight: 700; padding: 5px 12px; border-radius: 999px; white-space: nowrap; }
   .plan-link:hover { background: #fff; }
   .status { font-size: 13px; display: flex; align-items: center; gap: 6px; white-space: nowrap; }
   .live-dot { display: inline-block; width: 9px; height: 9px; border-radius: 999px; background: #22a447; margin-right: 6px; vertical-align: middle; }
@@ -52,7 +52,7 @@
   .target-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 12px; margin-bottom: 14px; }
   .tcard { text-align: left; font: inherit; color: inherit; background: #fff; border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; cursor: pointer; }
   .tcard:hover { border-color: var(--brand); }
-  .tcard.active { border: 2px solid var(--brand); padding: 11px 13px; box-shadow: 0 4px 14px rgba(218, 55, 0, 0.15); }
+  .tcard.active { border: 2px solid var(--brand); padding: 11px 13px; box-shadow: 0 4px 14px rgba(10, 102, 255, 0.15); }
   .tcard-name { font-size: 13px; color: var(--text-soft); }
   .tcard-row { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; margin: 2px 0 6px; flex-wrap: wrap; }
   .tcard-price { font-size: 26px; font-weight: 700; letter-spacing: -0.01em; }
@@ -81,7 +81,7 @@
 
   .steps { display: flex; gap: 4px; }
   .step { flex: 1; height: 10px; border-radius: 5px; background: var(--cream-2); border: 1px solid var(--brand-soft); }
-  .step.passed { background: #f4b79f; border-color: #f4b79f; }
+  .step.passed { background: #f6b5b5; border-color: #f6b5b5; }
   .step.current { background: var(--brand); border-color: var(--brand); }
   .step-labels { display: flex; gap: 4px; font-size: 12px; color: var(--text-soft); margin-top: 3px; }
   .step-labels span { flex: 1; text-align: center; }
@@ -180,7 +180,7 @@
   .score-row b { text-align: right; font-size: 15px; }
   .score-row small { grid-column: 2 / 4; font-size: 12px; color: var(--text-soft); }
   .score-gap { margin-top: 14px; background: var(--cream-2); border-radius: 8px; padding: 8px 12px; font-size: 13.5px; }
-  .score-gap.on { background: #e3ecf3; color: var(--cold); font-weight: 700; }
+  .score-gap.on { background: #e6eef8; color: var(--cold); font-weight: 700; }
   .score-chips .chip { background: var(--cream-2); color: var(--text); font-weight: 400; }
   .ai-text { font-size: 15px; line-height: 1.7; }
   .macro-big { display: flex; align-items: baseline; gap: 10px; }
@@ -197,10 +197,10 @@
 
   /* 我的黃金購買計畫 */
   .plan { margin-top: 22px; scroll-margin-top: 12px; }
-  .plan-banner { background: #f6e3a6; border-radius: 12px 12px 0 0; padding: 16px 20px; }
-  .plan-banner h2 { font-size: 24px; font-weight: 800; letter-spacing: 0.04em; color: #2b2118; }
-  .plan-banner p { margin-top: 4px; font-size: 14.5px; color: #5a4632; }
-  .plan-body { background: #f8f2df; border: 1px solid #ecdcae; border-top: 0; border-radius: 0 0 12px 12px; padding: 16px; }
+  .plan-banner { background: #d9e8ff; border-radius: 12px 12px 0 0; padding: 16px 20px; }
+  .plan-banner h2 { font-size: 24px; font-weight: 800; letter-spacing: 0.04em; color: #0d1b2e; }
+  .plan-banner p { margin-top: 4px; font-size: 14.5px; color: #3a4d68; }
+  .plan-body { background: #eef5ff; border: 1px solid #bcd4f5; border-top: 0; border-radius: 0 0 12px 12px; padding: 16px; }
   .plan-ai { background: #fff; border: 1.5px dashed var(--brand); border-radius: 12px; padding: 12px 14px; margin-bottom: 14px; display: flex; flex-direction: column; gap: 8px; }
   .plan-ai-title { font-size: 15px; font-weight: 700; color: var(--brand-dark); display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
   .plan-ai-title small { font-size: 12px; font-weight: 400; color: var(--text-soft); }
@@ -240,7 +240,7 @@
   .bt-table tr.mine td { background: var(--cream-2); font-weight: 700; }
   .bt-take { font-size: 14.5px; line-height: 1.7; margin-top: 10px; }
   .plan-review-text { white-space: pre-wrap; font-size: 14.5px; line-height: 1.75; background: var(--cream-2); border-radius: 8px; padding: 10px 14px; }
-  .plan .ai-filled { border-color: #e0a800 !important; box-shadow: 0 0 0 3px #fde9a6; }
+  .plan .ai-filled { border-color: #0098b8 !important; box-shadow: 0 0 0 3px #cdeffa; }
   .plan-grid { display: grid; grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr); gap: 14px; }
   @media (max-width: 860px) { .plan-grid { grid-template-columns: minmax(0, 1fr); } }
   .plan-step { background: #fff; border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px; display: flex; flex-direction: column; gap: 10px; min-width: 0; }
@@ -292,7 +292,7 @@
   .risk-table th, .risk-table td { width: auto; white-space: nowrap; padding-right: 18px; }
   .risk-table th:first-child, .risk-table td:first-child { width: auto; }
   .risk-table th:last-child, .risk-table td:last-child { width: 100%; white-space: normal; padding-right: 8px; }
-  .plan-table tr.over td { color: var(--brand-dark); font-weight: 700; background: #fff1ea; }
+  .plan-table tr.over td { color: var(--brand-dark); font-weight: 700; background: #fff0f0; }
   .plan-summary { margin-top: 14px; background: #fff; border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px; }
   .plan-summary h3 { font-size: 16px; margin: 0 0 8px; }
   .plan-ai.in-summary { margin: 14px 0 0; border: 0; border-top: 1px dashed var(--line); border-radius: 0; padding: 12px 0 0; background: transparent; }
@@ -323,10 +323,10 @@
 
   /* AI 小幫手（金福企） */
   .shell { padding-bottom: 84px; }
-  .assistant-fab { position: fixed; right: 16px; bottom: 16px; z-index: 60; border: 0; cursor: pointer; font: inherit; font-weight: 700; font-size: 15px; color: #fff; background: var(--brand); padding: 12px 20px; border-radius: 999px; box-shadow: 0 8px 22px rgba(218, 55, 0, 0.35); }
+  .assistant-fab { position: fixed; right: 16px; bottom: 16px; z-index: 60; border: 0; cursor: pointer; font: inherit; font-weight: 700; font-size: 15px; color: #fff; background: var(--brand); padding: 12px 20px; border-radius: 999px; box-shadow: 0 8px 22px rgba(10, 102, 255, 0.35); }
   .assistant-fab:hover { background: var(--brand-dark); }
   .assistant-fab:focus-visible, .assistant-panel button:focus-visible, .assistant-panel input:focus-visible { outline: 3px solid var(--yellow); outline-offset: 2px; }
-  .assistant-panel { position: fixed; right: 16px; bottom: 72px; z-index: 60; width: min(460px, calc(100vw - 32px)); height: min(680px, calc(100vh - 96px)); background: #fff; border: 1px solid var(--line); border-radius: 14px; box-shadow: 0 16px 40px rgba(51, 51, 51, 0.22); display: none; flex-direction: column; overflow: hidden; }
+  .assistant-panel { position: fixed; right: 16px; bottom: 72px; z-index: 60; width: min(460px, calc(100vw - 32px)); height: min(680px, calc(100vh - 96px)); background: #fff; border: 1px solid var(--line); border-radius: 14px; box-shadow: 0 16px 40px rgba(13, 27, 46, 0.22); display: none; flex-direction: column; overflow: hidden; }
   .assistant-panel.open { display: flex; }
   .assistant-head { background: var(--brand); color: #fff; padding: 10px 14px; display: flex; justify-content: space-between; align-items: center; }
   .assistant-head b { font-size: 16px; }
@@ -399,9 +399,7 @@ const SITE_DATA = __DATA__;
 
 const SHORT_NAMES = {
   GCF: "國際金價 COMEX",
-  TBBGOLD: "台企銀黃金存摺",
   "00635U": "元大S&P黃金",
-  "00708L": "黃金正2（2倍）",
 };
 const SCORE_ITEM_LABELS = { rsi14: "RSI", bollinger: "布林", ma20: "MA20", macd: "MACD" };
 const SCORE_ITEM_NOTES = {
@@ -415,21 +413,20 @@ const SCORE_ITEM_NOTES = {
 // 各標的最壞跌幅與 Worker 的 position.js 一致；推算方法見 research/risk_by_target.py。
 const RISK_REF = {
   source: "國際金價 2006～2026 年",
-  etfNote: "兩檔 ETF 在 2015、2017 年才上市，沒經歷過 2011～2015 年的大跌，只看它們自己的紀錄會低估風險，所以用國際金價的長期歷史再加計成本。",
-  TBBGOLD: { y1: 29.1, max: 44.4, why: "存摺牌價跟著國際金價走，沒有期貨換月成本，所以直接用國際金價的歷史最壞跌幅。" },
+  etfNote: "00635U 在 2015 年才上市，沒經歷過 2011～2015 年的大跌，只看它自己的紀錄會低估風險，所以用國際金價的長期歷史再加計成本。",
+  GCF: { y1: 29.1, max: 44.4, why: "國際金價 2006～2026 年真的發生過的最壞跌幅：一年最壞是 2012-11～2013-11，最大跌幅是 2011-08～2015-12（跌了 4 年多）。" },
   "00635U": { y1: 32, max: 54, estimated: true, why: "00635U 追蹤黃金期貨，要付管理費和換月成本，2015 年上市以來平均每年比國際金價少約 3.4%，持有越久差越多。所以把國際金價的一年 29.1%、最大 44.4% 加上這些成本，估為 32%、54%。" },
-  "00708L": { y1: 60, max: 88.8, estimated: true, why: "00708L 每天重設成 2 倍，管理費和換月成本也更重，2017 年上市以來平均每年比「每日 2 倍」少約 9%。算進這些成本，一年最壞約 56～58%，留一點空間用 60%；最大跌幅約 83～87%，用較保守的 88.8%（44.4% × 2）。" },
 };
 // 定期定額是計畫主體、每個月一定執行：每月固定扣款＝上限 ÷ 期數（不提供一次買進）。
 // 定期定額是計畫主體：客戶自訂每月扣款金額，每月一定執行；扣完定期定額額度就回顧計畫。
 // 黃金上限已包含預留加碼現金：定期定額額度＝上限 − 預留加碼現金。
 // 加碼用的是上限裡預留的現金，綜合冷熱分數 ≥ 65（偏冷）時加碼（research/backtest_v6.py），
-// 次數不限、每次金額由客戶自訂，加碼現金從上限裡預留，用完為止；兩次至少隔 10 個已確認交易日（黃金存摺以牌價日期計）；
+// 次數不限、每次金額由客戶自訂，加碼現金從上限裡預留，用完為止；兩次至少隔 10 個已確認交易日；
 // 沒用到的現金就留著，不強迫投入。
 const EXTRA_RULE = { gapSessions: 10, coldScore: 65 };
 
 // 每月扣款由客戶自訂、固定不變；網站算「約幾期扣完定期定額額度」＝（定期定額額度 − 定期定額已扣）÷ 每月扣款。
-// 加碼每次金額客戶自訂，單筆下單：存摺換成整數公克（至少 1 公克）、ETF 換成股數。
+// 加碼每次金額客戶自訂，單筆下單，換成整數股數。
 // 客戶先填「定期定額月數」和「每月扣款」，預留加碼現金＝上限 − 每月扣款 × 月數（derivedReserve）。
 // 「目前已投入」包含加碼：定期定額已扣＝已投入 − 已加碼金額（加碼次數 × 每次實際金額）。
 // 定期定額月數要落在預計持有期間內（1～3 年＝12～36 個月）；超出範圍就不拿來換算。
@@ -458,30 +455,20 @@ function entryAmounts(plan, left, cap) {
   const rawExtra = planNum(plan.extraCash);
   const extraCash = cap ? Math.min(rawExtra, cap) : rawExtra;
   const dcaCap = Math.max(0, cap - extraCash);
-  // 銀行按整數元扣款：由月數換算時無條件捨去到元，避免「顯示金額 × 期數」超過額度（例：20 萬 ÷ 63 期 → 3,174 元）。
+  // 按整數元扣款：由月數換算時無條件捨去到元，避免「顯示金額 × 期數」超過額度（例：20 萬 ÷ 63 期 → 3,174 元）。
   const each = planNum(plan.monthly);
   if (!each || !months) return null;
   const used = Math.max(0, parseInt(plan.extraUsed, 10) || 0);
   const extraEach = extraCash ? planNum(plan.extraEach) : 0;
   const result = { each: each, months: months || null, dcaCap: dcaCap, extraOverCap: cap > 0 && rawExtra >= cap, extraCash: extraCash, extraEach: extraEach, used: used };
-  // 台企銀黃金存摺（官網，2026-11-28 查證）：定期定額按金額扣款、每次至少 3,000 元，
-  // 換算成含小數的公克數；單筆買進（手動加碼）必須是 1 公克的整數倍。
+  // 單筆加碼換算成整數股數，附實際金額。
   const target = SITE_DATA.targets[plan.code];
   const price = target ? priceInfo(target).price : null;
-  if (plan.code === "TBBGOLD" && price > 0) {
-    result.dcaGrams = each / price;
-    if (each < TBB_DCA_MIN) result.belowMin = true;
-    if (extraEach) {
-      result.extraGrams = Math.max(1, Math.floor(extraEach / price));
-      // 每次分到的錢買不到 1 公克：照最低 1 公克算，實際會超過預留的加碼現金
-      if (extraEach < price) result.extraShort = extraEach;
-      result.extraGramAmount = result.extraGrams * price;
-    }
-  } else if (price > 0 && extraEach) {
+  if (price > 0 && extraEach) {
     result.extraShares = Math.max(1, Math.floor(extraEach / price));
     result.extraGramAmount = result.extraShares * price;
   }
-  // 每次加碼的實際金額（整數公克或股數換算）；已用金額＝次數 × 每次實際金額，剩下的現金夠不夠再加碼一次。
+  // 每次加碼的實際金額（整數股數換算）；已用金額＝次數 × 每次實際金額，剩下的現金夠不夠再加碼一次。
   const actualEach = result.extraGramAmount || extraEach;
   result.extraActualEach = actualEach;
   const extraSpent = used * actualEach;
@@ -491,31 +478,26 @@ function entryAmounts(plan, left, cap) {
   const dcaLeft = Math.max(0, dcaCap - dcaInvested);
   const fullPeriods = Math.floor((dcaLeft + 1e-8) / each);
   const remainder = Math.max(0, dcaLeft - fullPeriods * each);
-  const minimum = plan.code === "TBBGOLD" ? TBB_DCA_MIN : 0;
+  const minimum = 0;
   Object.assign(result, { dcaLeft: dcaLeft, fullPeriods: fullPeriods, remainder: remainder,
     monthsToCap: dcaCap && each >= minimum && remainder < 1e-8 ? fullPeriods : null, reached: cap > 0 && dcaLeft <= 0 });
   return result;
 }
 
-// 定期定額按金額：「約 7,000 元（約 1.79 公克）」
 function perPeriodText(a) {
-  if (a.dcaGrams !== undefined) return "約 " + money(a.each) + "（約 " + a.dcaGrams.toFixed(2) + " 公克）";
   return "約 " + money(a.each);
 }
 
 function extraEachText(a) {
-  if (a.extraGrams) return a.extraGrams + " 公克（約 " + money(a.extraGramAmount) + "）";
   if (a.extraShares) return a.extraShares + " 股（約 " + money(a.extraGramAmount) + "）";
   return "約 " + money(a.extraEach);
 }
 
-const TBB_DCA_MIN = 3000;
-const TBB_DCA_NOTE = "台企銀黃金存摺：定期定額按金額扣款（每次至少 3,000 元），換算成含小數的公克數；手動加碼是單筆買進，每次至少 1 公克，且須為 1 公克的整數倍。以銀行公告為準。";
 
 // 加碼條件現況：只描述「依你的計畫，條件成立與否」，不是買賣指令。
 function extraStatus(plan) {
   const target = SITE_DATA.targets[plan.code];
-  // 綜合冷熱分數由建站程式依已確認收盤價（存摺為牌價）計算：RSI14、布林、MA20、MACD 平均
+  // 綜合冷熱分數由建站程式依已確認收盤價計算：RSI14、布林、MA20、MACD 平均
   const ts = target && target.indicators.technical_score;
   if (!target || !ts || !Number.isFinite(ts.composite)) return null;
   const price = target.chart?.at(-1)?.close;
@@ -530,7 +512,7 @@ function extraStatus(plan) {
 }
 
 function riskFor(code) {
-  return RISK_REF[code] || RISK_REF.TBBGOLD;
+  return RISK_REF[code] || RISK_REF["00635U"];
 }
 
 function capsFromLoss(loss, code) {
@@ -546,7 +528,7 @@ function fmt(value, digits) {
   return value.toFixed(digits);
 }
 
-// 價格小數位數跟著標的走：台企銀牌價是整數元／公克，其餘 2 位。
+// 價格小數位數：預設 2 位。
 function fmtPrice(value, target) {
   if (value === null || value === undefined) return "—";
   const digits = target && target.price_digits !== undefined ? target.price_digits : 2;
@@ -568,8 +550,8 @@ function shortName(target) {
   return SHORT_NAMES[target.code] || target.display_name;
 }
 
-// 固定順序：國際金價是兩檔台股 ETF 的定價基礎，放最前面。
-const TARGET_ORDER = ["GCF", "TBBGOLD", "00635U", "00708L"];
+// 固定順序：國際金價是 00635U 的定價基礎，放最前面。
+const TARGET_ORDER = ["GCF", "00635U"];
 function orderedCodes() {
   const rank = (code) => (TARGET_ORDER.indexOf(code) < 0 ? 99 : TARGET_ORDER.indexOf(code));
   return Object.keys(SITE_DATA.targets).sort((a, b) => rank(a) - rank(b));
@@ -625,14 +607,6 @@ function changeNode(info) {
 
 function quoteLine(target) {
   const line = el("p", { className: "quote-line" });
-  if (target.passbook_quote) {
-    line.appendChild(
-      document.createTextNode(
-        "本行賣出價（你向銀行買進的價格）　掛牌時間 " + target.passbook_quote.listed_at + "，銀行牌價非即時行情"
-      )
-    );
-    return line;
-  }
   if (target.latest.is_realtime) {
     const observed = quoteStamp(target.latest);
     const age = Date.now() - observed;
@@ -641,7 +615,7 @@ function quoteLine(target) {
     line.appendChild(document.createTextNode("最近報價 " + quoteLabelTime(target.latest) +
       "（非官方收盤" + (target.quote_delay_note ? "，Yahoo 延遲報價" : "") + "）"));
   } else {
-    line.appendChild(document.createTextNode((target.code === "TBBGOLD" ? "歷史賣出牌價 " : "最近日線收盤 ") +
+    line.appendChild(document.createTextNode("最近日線收盤 " +
       target.latest.trading_date + "（非即時）"));
   }
   return line;
@@ -691,19 +665,6 @@ function renderActionCard(target) {
   priceRow.appendChild(changeNode(info));
   card.appendChild(priceRow);
   card.appendChild(quoteLine(target));
-  if (target.passbook_quote) {
-    const pq = target.passbook_quote;
-    const quoteFacts = el("div", { className: "facts" });
-    const buyBox = el("div", { className: "fact" });
-    buyBox.appendChild(el("b", { textContent: fmtPrice(pq.buy, target) }));
-    buyBox.appendChild(el("span", { textContent: "本行買進價（你賣回銀行拿到的）" }));
-    quoteFacts.appendChild(buyBox);
-    const spreadBox = el("div", { className: "fact" });
-    spreadBox.appendChild(el("b", { textContent: fmtPrice(pq.spread, target) + " 元（" + ((pq.spread / pq.sell) * 100).toFixed(1) + "%）" }));
-    spreadBox.appendChild(el("span", { textContent: "買賣價差＝進出一趟的成本" }));
-    quoteFacts.appendChild(spreadBox);
-    card.appendChild(quoteFacts);
-  }
   card.appendChild(el("div", { className: "divider" }));
 
   card.appendChild(renderCapSection(target));
@@ -737,8 +698,8 @@ function renderExtraBox(plan, left, cap) {
       textContent:
         SHORT_NAMES[plan.code] + " 綜合冷熱分數 " + Math.round(st.score) + "（最近確認價 " + fmtPrice(st.price, st.target) + "）。已加碼 " + st.used + " 次，預留現金還剩約 " + money(a.extraLeft) +
         (a.extraTimesLeft < 1 ? "，不夠再加碼一次。" : "，每次 " + extraEachText(a) + "，還可以加碼約 " + a.extraTimesLeft + " 次。") +
-        (a.extraShort ? "⚠ 每次加碼金額不到 1 公克，照最低 1 公克加碼會比你設定的金額多。" : "") +
-        (st.below && !st.gapOk ? st.daysSince === null ? "補填上次加碼日期後才能確認間隔。" : "距離上次加碼才 " + st.daysSince + " 個已確認交易日，依計畫要隔 10 個已確認交易日（黃金存摺以牌價日期計）。" : "") +
+        
+        (st.below && !st.gapOk ? st.daysSince === null ? "補填上次加碼日期後才能確認間隔。" : "距離上次加碼才 " + st.daysSince + " 個已確認交易日，依計畫要隔 10 個已確認交易日。" : "") +
         (st.ready && a.extraTimesLeft >= 1 ? "依你的計畫，這是可以加碼的時候；要不要做由你決定。" : ""),
     })
   );
@@ -852,7 +813,7 @@ function renderSparkline(points, color, opts) {
     line.setAttribute("x2", String(width));
     line.setAttribute("y1", yOf(opts.high).toFixed(1));
     line.setAttribute("y2", yOf(opts.high).toFixed(1));
-    line.setAttribute("stroke", "#fabe00");
+    line.setAttribute("stroke", "#00c2e0");
     line.setAttribute("stroke-width", "1.5");
     line.setAttribute("stroke-dasharray", "5 4");
     line.setAttribute("vector-effect", "non-scaling-stroke");
@@ -878,7 +839,7 @@ function renderChartCard(target) {
   const points = target.chart.slice(-60);
   card.appendChild(el("h2", { textContent: "近 " + points.length + " 個交易日走勢" }));
   const ps = target.indicators.pullback_stage;
-  card.appendChild(renderSparkline(points, "#da3700", { height: 110, high: ps ? ps.recent_high : null }));
+  card.appendChild(renderSparkline(points, "#0a66ff", { height: 110, high: ps ? ps.recent_high : null }));
   const closes = points.map((p) => p.close);
   const range = el("div", { className: "range-line" });
   range.appendChild(el("span", { textContent: "最低 " + fmtPrice(Math.min(...closes), target) }));
@@ -1095,7 +1056,7 @@ function renderIndicatorSection(target) {
   const head = el("div", { className: "section-head" });
   head.appendChild(el("h2", { textContent: "六個指標，一句話看懂" }));
   const legend = el("div", { className: "legend" });
-  [["#b8c7d6", "偏冷（價格偏低）"], ["#e9e2d9", "正常"], ["#f2a58a", "偏熱（價格偏高）"]].forEach((item) => {
+  [["#b5cbe6", "偏冷（價格偏低）"], ["#e2e8f0", "正常"], ["#f4a3a3", "偏熱（價格偏高）"]].forEach((item) => {
     const span = el("span", {});
     const swatch = el("i", {});
     swatch.style.background = item[0];
@@ -1313,7 +1274,7 @@ function renderMacroCard() {
     }
     big.appendChild(el("span", { className: "note", textContent: "美元兌台幣" }));
     card.appendChild(big);
-    if (fxPoints.length > 1) card.appendChild(renderSparkline(fxPoints, "#73625c", { height: 54 }));
+    if (fxPoints.length > 1) card.appendChild(renderSparkline(fxPoints, "#5b6b82", { height: 54 }));
   }
   const div = macro.divergence;
   if (div && div.checked_days > 0) {
@@ -1334,12 +1295,12 @@ function renderMacroCard() {
   return card;
 }
 
-// ---- 收合區：交易紀律、存摺試算、標的說明 --------------------------
+// ---- 收合區：交易紀律、標的說明 --------------------------
 
 const DISCIPLINE_V3 = [
-  ["先決定黃金上限", "上限＝最多能接受的虧損 ÷ 這個標的的最壞跌幅。分「一年最壞」和「歷史最大跌幅」兩個數字，由你自己選；三個標的用的數字不同，原因見下方。", "依據：部位控管原則；國際金價 2006～2026 年歷史數據，ETF 另計成本"],
+  ["先決定黃金上限", "上限＝最多能接受的虧損 ÷ 這個標的的最壞跌幅。分「一年最壞」和「歷史最大跌幅」兩個數字，由你自己選；00635U 另計 ETF 成本，原因見下方。", "依據：部位控管原則；國際金價 2006～2026 年歷史數據，ETF 另計成本"],
   ["每月定期定額是基本", "扣幾個月、每月扣多少由你自己決定；每月固定扣款、一定執行，不因漲跌暫停。上限扣掉預留加碼現金，就是定期定額的額度，扣完就回顧計畫。定期定額求穩，但不可能每次都買在相對低點。", "依據：分批投入的比較研究（例如 Vanguard 2012）"],
-  ["技術面到甜蜜點時加碼攤低成本", "以已確認收盤價（存摺為牌價）算出的綜合冷熱分數達 65 以上（偏冷，RSI、布林、MA20、MACD 綜合）時加碼。次數不限、每次加碼金額由你自訂，加碼現金從上限裡預留，用完為止；兩次至少隔 10 個已確認交易日（存摺以牌價日期計），沒用到的現金就留著。", "這是計畫條件，不代表此規則的投資成果。"],
+  ["技術面到甜蜜點時加碼攤低成本", "以已確認收盤價算出的綜合冷熱分數達 65 以上（偏冷，RSI、布林、MA20、MACD 綜合）時加碼。次數不限、每次加碼金額由你自訂，加碼現金從上限裡預留，用完為止；兩次至少隔 10 個已確認交易日，沒用到的現金就留著。", "這是計畫條件，不代表此規則的投資成果。"],
   ["定期檢視", "照計畫的回顧頻率檢查兩件事：黃金有沒有超過上限、自己的收入、支出或可接受虧損有沒有改變。", "依據：資產配置的再平衡原則，用來控制風險，不是為了提高報酬"],
 ];
 
@@ -1366,20 +1327,20 @@ function renderDisciplineCard(target) {
     list.appendChild(li);
   });
   body.appendChild(list);
-  // 三個標的的最壞跌幅與原因
-  body.appendChild(el("h3", { className: "risk-title", textContent: "為什麼三個標的的最壞跌幅不一樣？" }));
+  // 國際金價與 00635U 的最壞跌幅與原因
+  body.appendChild(el("h3", { className: "risk-title", textContent: "為什麼 00635U 的最壞跌幅比國際金價高？" }));
   const table = el("table", { className: "plan-table risk-table" });
   const head = el("tr", {});
   ["標的", "一年最壞", "最大跌幅", "原因"].forEach((text) => head.appendChild(el("th", { textContent: text })));
   table.appendChild(head);
-  PLAN_CODES.forEach((code) => {
+  ["GCF", "00635U"].forEach((code) => {
     const r = riskFor(code);
     const row = el("tr", {});
     [SHORT_NAMES[code], r.y1 + "%", r.max + "%", r.why].forEach((text) => row.appendChild(el("td", { textContent: text })));
     table.appendChild(row);
   });
   body.appendChild(table);
-  body.appendChild(el("p", { className: "note", textContent: RISK_REF.etfNote + "ETF 的數字是推算，不是真的發生過的跌幅，未來可能更差。" }));
+  body.appendChild(el("p", { className: "note", textContent: RISK_REF.etfNote + "00635U 的數字是推算，不是真的發生過的跌幅，未來可能更差。" }));
   body.appendChild(
     el("p", { className: "note", textContent: "加碼條件只說明「依你的計畫，條件是否成立」，要不要加碼由你決定；其他技術指標用來描述價格相對高或低。" })
   );
@@ -1462,7 +1423,7 @@ function renderModeBar() {
   bar.appendChild(el("span", { className: "note", textContent: viewMode === "novice" ? "只看重點；想看各項技術指標、影響金價的因素，切到「進階分析」。" : "完整分析：六個技術指標、冷熱分數、影響金價的因素。" }));
 }
 
-const PRICE_UNIT = { TBBGOLD: "元／公克", GCF: "美元／盎司" };
+const PRICE_UNIT = { GCF: "美元／盎司" };
 
 function noviceTemperature(target) {
   const ts = target.indicators.technical_score;
@@ -1579,7 +1540,7 @@ function renderTarget(code) {
 // 一般儲存只在瀏覽器；AI 功能另行傳送必要欄位。
 
 const PLAN_KEY = "goldCompass.plan.v1";
-const PLAN_CODES = ["TBBGOLD", "00635U", "00708L"];
+const PLAN_CODES = ["00635U"];
 const PLAN_PURPOSES = [
   ["preserve", "長期保值、分散資產"],
   ["goal", "為特定目標存錢（退休、教育等）"],
@@ -1606,7 +1567,7 @@ let PLAN = null;
 const PLAN_UI = {};
 
 function planDefaults() {
-  const code = PLAN_CODES.indexOf(currentTargetCode) >= 0 ? currentTargetCode : "TBBGOLD";
+  const code = PLAN_CODES.indexOf(currentTargetCode) >= 0 ? currentTargetCode : "00635U";
   return {
     code: code,
     purpose: "preserve",
@@ -1696,9 +1657,9 @@ function planTarget() {
   return SITE_DATA.targets[PLAN.code] || null;
 }
 
-// 這個標的的單位價格說明，例如「元／公克」；ETF 是「元」。
+// 這個標的的單位價格說明：ETF 是「元」。
 function planUnit(target) {
-  return target && target.code === "TBBGOLD" ? " 元／公克" : " 元";
+  return " 元";
 }
 
 function planChanged(key, value) {
@@ -1989,7 +1950,7 @@ function renderPlan(planOverride) {
     renderPlan(PLAN);
   });
   markAiFilled(targetSelect, "code");
-  s2a.appendChild(planField("買哪一個", targetSelect, "國際金價無法在台灣直接買賣，所以只列存摺與 ETF。"));
+  s2a.appendChild(planField("買哪一個", targetSelect, "國際金價無法在台灣直接買賣，計畫以追蹤金價的 00635U 為標的。"));
   const r2 = el("div", { className: "plan-row" });
   r2.appendChild(planField("最多能接受虧多少錢（元）", planNumber("lossAmount", "例如 30000"), "跌到這個金額就會睡不著的數字"));
   r2.appendChild(planField("目前已投入（元）", planNumber("invested", "還沒買就留空"), "只存在這台裝置"));
@@ -2014,10 +1975,10 @@ function renderPlan(planOverride) {
   const monthsField = planField("定期定額月數", PLAN_UI.monthsInput, "依預計持有期間");
   PLAN_UI.monthsHint = monthsField.querySelector("small");
   r3.appendChild(monthsField);
-  r3.appendChild(planField("每月扣款金額（元）", planNumber("monthly", "例如 5000", "1000"), "存摺每月至少 3,000 元"));
+  r3.appendChild(planField("每月扣款金額（元）", planNumber("monthly", "例如 5000", "1000"), "每月固定扣款，以新台幣元計"));
   PLAN_UI.extraOut = el("input", { type: "text", readOnly: true, className: "plan-derived", placeholder: "先填月數和每月扣款" });
   r3.appendChild(planField("預留加碼現金（自動計算）", PLAN_UI.extraOut, "上限 − 每月扣款 × 月數"));
-  r3.appendChild(planField("每次加碼金額（元）", planNumber("extraEach", "例如 10000"), "存摺以整數公克、至少 1 公克"));
+  r3.appendChild(planField("每次加碼金額（元）", planNumber("extraEach", "例如 10000"), "以現價換算成股數"));
   r3.appendChild(planField("已加碼幾次", planNumber("extraUsed", "0", "1")));
   s3.appendChild(r3);
   PLAN_UI.entryOut = el("div", { className: "plan-out" });
@@ -2131,9 +2092,6 @@ function updatePlanOutputs() {
 
   // 1. 購買目的的提醒
   const purposeWarnings = [];
-  if (PLAN.code === "00708L" && PLAN.horizon !== "lt1") {
-    purposeWarnings.push("00708L 是 2 倍槓桿、每日重設，長期持有會偏離金價走勢，比較不適合 1 年以上的計畫。");
-  }
   if (PLAN.horizon === "lt1" && PLAN.purpose !== "swing") {
     purposeWarnings.push("持有不到 1 年時，金價短期波動可能讓你在虧損時就得賣出，上限要保守一點。");
   }
@@ -2199,15 +2157,14 @@ function updatePlanOutputs() {
       "，超過上限 " + money(cap) + "（多 " + money(reserve.over) + "），沒有錢可以預留加碼。請調低每月扣款或月數。");
   }
   const amounts = entryAmounts(PLAN, left, cap);
-  // 條列：警告放最上面，接著每項一行「標題：內容」；銀行規定放最下面的小字。
+  // 條列：警告放最上面，接著每項一行「標題：內容」。
   const entryLines = [];
   const out = PLAN_UI.entryOut;
   out.innerHTML = "";
   entryWarnings.forEach((w) => out.appendChild(el("div", { className: "plan-warn", textContent: w })));
   if (!amounts) {
-    out.appendChild(el("p", { textContent: "先填定期定額月數和每月扣款金額，網站會用「上限 − 每月扣款 × 月數」算出可以預留的加碼現金。台企銀黃金存摺每次至少 3,000 元。" }));
+    out.appendChild(el("p", { textContent: "先填定期定額月數和每月扣款金額，網站會用「上限 − 每月扣款 × 月數」算出可以預留的加碼現金。" }));
   } else {
-    const isTbb = target.code === "TBBGOLD";
     const list = el("ul", { className: "plan-list" });
     const item = (label, value, warn) => {
       entryLines.push(label + "：" + value);
@@ -2220,28 +2177,25 @@ function updatePlanOutputs() {
       ? money(amounts.dcaCap) + "（扣款總額超過上限，以上限計）"
       : money(amounts.dcaCap) + "（每月扣款 × " + amounts.months + " 個月）");
     item("每月扣款", money(amounts.each) +
-      (isTbb ? "，約 " + amounts.dcaGrams.toFixed(2) + " 公克" : "，約 " + Math.floor(amounts.each / price).toLocaleString("en-US") + " 股") +
+      "，約 " + Math.floor(amounts.each / price).toLocaleString("en-US") + " 股" +
       "（以現價 " + fmtPrice(price, target) + unit + "計，會隨價格變動）");
-    if (isTbb && amounts.belowMin) item("最低金額", "低於台企銀定期定額最低 3,000 元", true);
-    if (cap && !amounts.belowMin) {
+    if (cap) {
       item("扣款進度", amounts.reached ? "定期定額額度已扣完，請回顧計畫" :
         amounts.monthsToCap != null ? "約 " + amounts.monthsToCap + " 期扣完" :
-        amounts.fullPeriods + " 期後還剩 " + money(amounts.remainder) + "，下一筆完整扣款會超過額度" +
-          (isTbb && amounts.remainder < TBB_DCA_MIN ? "（剩餘金額低於最低扣款金額）" : ""), amounts.reached);
+        amounts.fullPeriods + " 期後還剩 " + money(amounts.remainder) + "，下一筆完整扣款會超過額度", amounts.reached);
     }
     if (amounts.extraCash) {
       item("預留加碼現金", money(amounts.extraCash) + "（上限 − 定期定額總額），還剩約 " + money(amounts.extraLeft));
       item("每次加碼", amounts.extraEach
-        ? extraEachText(amounts) + "，還可以加碼約 " + amounts.extraTimesLeft + " 次" + (amounts.extraShort ? "（不到 1 公克，照最低 1 公克會比設定的多）" : "")
-        : "請填每次加碼金額", !amounts.extraEach || amounts.extraShort);
-      item("加碼條件", "綜合冷熱分數 ≥ 65（偏冷）；次數不限，兩次至少隔 10 個已確認交易日" + (isTbb ? "（以牌價日期計）" : "") + "，沒用到的現金就留著");
+        ? extraEachText(amounts) + "，還可以加碼約 " + amounts.extraTimesLeft + " 次"
+        : "請填每次加碼金額", !amounts.extraEach);
+      item("加碼條件", "綜合冷熱分數 ≥ 65（偏冷）；次數不限，兩次至少隔 10 個已確認交易日，沒用到的現金就留著");
     } else {
       item("加碼", reserve && reserve.over > 1e-8
         ? "扣款總額超過上限，沒有預留加碼現金；請調低每月扣款或月數"
         : "上限剛好用在定期定額，沒有預留加碼現金；想加碼就調低每月扣款或月數", !!(reserve && reserve.over > 1e-8));
     }
     out.appendChild(list);
-    if (isTbb) out.appendChild(el("small", { className: "plan-note", textContent: TBB_DCA_NOTE }));
   }
   PLAN_UI.entryLines = entryWarnings.concat(entryLines);
   PLAN_UI.triggerLabels.loss.textContent = "虧損超過我能接受的" + (loss ? " " + money(loss) : "金額");
@@ -2405,7 +2359,7 @@ function assistantSuggestions() {
     "「" + name + "」現在價格算高還是低？",
     "RSI、布林通道、MACD 各代表什麼？",
     "我最多能接受虧 3 萬，黃金可以放多少？",
-    "存摺和 ETF 哪個成本低？",
+    "買 00635U 進出一趟成本多少？",
     "我是新手，要怎麼開始買黃金？",
     "「我的黃金購買計畫」要怎麼填？",
   ];
@@ -2487,7 +2441,7 @@ function initAssistant() {
 
   addAssistantBubble(
     "assistant",
-    "嗨，我是金福企，金羅盤的 AI 小幫手。可以幫你：\n• 解釋指標和目前的價格位置\n• 算出你的黃金上限（告訴我能接受虧多少）\n• 比較黃金存摺和 ETF 的成本\n• 新手開戶導覽\n• 說明下方「我的黃金購買計畫」怎麼填\n點下面的問題，或直接輸入。"
+    "嗨，我是金福企，金羅盤的 AI 小幫手。可以幫你：\n• 解釋指標和目前的價格位置\n• 算出你的黃金上限（告訴我能接受虧多少）\n• 試算買賣 00635U 的交易成本\n• 新手開戶導覽\n• 說明下方「我的黃金購買計畫」怎麼填\n點下面的問題，或直接輸入。"
   );
   updateAssistantChips();
   document.body.appendChild(fab);
@@ -2525,10 +2479,9 @@ function applyLiveQuote(target, quote) {
   // COMEX 一個交易日會跨到台北隔天清晨，要換算成交易日才能和日線比較（與 build_site.comex_session_date 同一套規則）。
   const day = target.code === "GCF" ? comexSessionDate(time) : quoteLabelTime(quote).slice(0, 10);
   if (!day || day < target.latest.trading_date) return false;
-  if (target.code === "TBBGOLD") return applyTbbQuote(target, quote, day, time);
   // 正式日線已經涵蓋的交易日，不再被同一盤的分鐘報價蓋回去。
   // ETF：日線只在收盤後發布。COMEX：Yahoo 盤中也有當天那一根，要建站時已收盤（session_closed）才算正式日線。
-  if (["00635U", "00708L"].includes(target.code) && day === target.latest.trading_date && !target.latest.is_realtime) return false;
+  if (target.code === "00635U" && day === target.latest.trading_date && !target.latest.is_realtime) return false;
   if (target.code === "GCF" && day === target.latest.trading_date && target.latest.session_closed) return false;
   const current = quoteStamp(target.latest);
   if (Number.isFinite(current) && time <= current) return false;
@@ -2540,20 +2493,6 @@ function applyLiveQuote(target, quote) {
   }
   Object.assign(target.latest, {close: quote.close, quote_time: quote.quote_time, quote_date: quote.quote_date || null,
     is_realtime: true, live_day: day, prev_close: Number.isFinite(prev) && prev > 0 ? prev : null});
-  return true;
-}
-
-// 台企銀牌價由 Worker 直接向銀行抓（不必等 GitHub 建站）。銀行一天掛牌數次，
-// 只接受比畫面上掛牌時間更新的牌價；換日時，原本的牌價變成「前一個交易日」用來算漲跌。
-function applyTbbQuote(target, quote, day, time) {
-  if (!(quote.buy > 0) || quote.buy > quote.close) return false;
-  const listed = target.passbook_quote?.listed_at;
-  const shown = /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/.test(listed || "") ? Date.parse(listed.replace(" ", "T") + "+08:00") : NaN;
-  if (Number.isFinite(shown) && time <= shown) return false;
-  const prev = day > target.latest.trading_date ? target.latest.close : target.latest.prev_close;
-  Object.assign(target.latest, { trading_date: day, close: quote.close, quote_time: quote.quote_time, quote_date: quote.quote_date,
-    is_realtime: true, prev_close: Number.isFinite(prev) && prev > 0 ? prev : null });
-  target.passbook_quote = { sell: quote.close, buy: quote.buy, spread: quote.close - quote.buy, listed_at: day + " " + quote.quote_time };
   return true;
 }
 
@@ -2587,7 +2526,7 @@ function fetchLiveQuotes() {
     .then((res) => (res.ok ? res.json() : null))
     .then(async (fresh) => {
       if (!fresh?.quotes || !Object.keys(fresh.quotes).length) return fetchStatic();
-      if (["00635U", "00708L"].every(code => Number.isFinite(quoteStamp(fresh.quotes[code])))) return fresh;
+      if (["00635U"].every(code => Number.isFinite(quoteStamp(fresh.quotes[code])))) return fresh;
       const backup = await fetchStatic().catch(() => null);
       const quotes = {...backup?.quotes};
       for (const [code, quote] of Object.entries(fresh.quotes)) {

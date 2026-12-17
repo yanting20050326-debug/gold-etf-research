@@ -18,11 +18,11 @@ function sandbox() {
 const observed = [11,12,15,16,17,18,19,22,23,24].map(day => ({trading_date: "2027-02-"+day, close: 36.8}));
 
 test("cross-version rollout: old full-plan fields never reach the AI on the new Worker", async () => {
-  const plan = {code:"TBBGOLD", budget:200000, monthly:3000, purposeNote:"private note", customCondition:"private rule"};
+  const plan = {code:"00635U", budget:200000, monthly:3000, purposeNote:"private note", customCondition:"private rule"};
   const checked = validatePlanReviewRequest({plan});
   assert.equal(checked.ok, true);
-  const target = {display_name:"黃金存摺", latest:{close:3888}};
-  const site = {targets:{TBBGOLD:target}};
+  const target = {display_name:"元大S&P黃金", latest:{close:40}};
+  const site = {targets:{"00635U":target}};
   const out = await reviewPlan({plan:checked.plan, site, todayIso:"2027-02-24", callModel: async (body) => {
     assert.doesNotMatch(JSON.stringify(body), /private note|private rule/);
     return {response:"示意解讀"};
@@ -35,10 +35,10 @@ test("cross-version rollout: old full-plan fields never reach the AI on the new 
 test("browser review sends the minimal schema and computes the same remainder", () => {
   const run = sandbox();
   assert.equal(run(`
-    const p = {code:"TBBGOLD", budget:200000, monthly:3000, months:66, purposeNote:"private", customCondition:"private"};
+    const p = {code:"00635U", budget:200000, monthly:3000, months:66, purposeNote:"private", customCondition:"private"};
     const sent = reviewFields(p); const dca = entryAmounts(p, 200000, 200000);
     [sent.code,sent.budget,"purposeNote" in sent,"customCondition" in sent,dca.fullPeriods,dca.remainder,dca.monthsToCap===null].join(",")
-  `), "TBBGOLD,200000,false,false,66,2000,true");
+  `), "00635U,200000,false,false,66,2000,true");
 });
 
 test("holiday gap counts ten confirmed sessions; condition follows the composite score (>= 65)", () => {
@@ -77,15 +77,15 @@ test("quote overlay rejects older quotes and hides mismatched AI copy", () => {
 
 test("months and monthly come first: top-up reserve = cap − monthly × months, page and Worker agree", () => {
   const run = sandbox();
-  const plan = {code:"TBBGOLD", budget:200000, monthly:3000, months:60, extraEach:8000};
+  const plan = {code:"00635U", budget:200000, monthly:3000, months:60, extraEach:8000};
   const page = JSON.parse(run(`
-    SITE_DATA.targets = {...SITE_DATA.targets, TBBGOLD:{code:"TBBGOLD", latest:{close:3888, is_realtime:false}, chart:[]}};
+    SITE_DATA.targets = {...SITE_DATA.targets, "00635U":{code:"00635U", latest:{close:40, is_realtime:false}, chart:[]}};
     const r = derivedReserve(${JSON.stringify(plan)}, 200000);
     const a = entryAmounts({...${JSON.stringify(plan)}, extraCash:String(r.extraCash)}, 200000, 200000);
-    JSON.stringify({reserve:r.extraCash, dcaCap:a.dcaCap, toCap:a.monthsToCap, noMonths:entryAmounts({code:"TBBGOLD", monthly:3000}, 200000, 200000)})
+    JSON.stringify({reserve:r.extraCash, dcaCap:a.dcaCap, toCap:a.monthsToCap, noMonths:entryAmounts({code:"00635U", monthly:3000}, 200000, 200000)})
   `));
   assert.deepEqual(page, {reserve:20000, dcaCap:180000, toCap:60, noMonths:null});
-  const site = {targets:{TBBGOLD:{display_name:"黃金存摺", latest:{close:3888}}}};
+  const site = {targets:{"00635U":{display_name:"元大S&P黃金", latest:{close:40}}}};
   // 另外傳來的加碼現金（例如舊計畫存的 50,000）不採用，以上限 − 每月扣款 × 月數為準
   const worker = calcPositionPlan(site, {...plan, extraCash:50000});
   assert.equal(worker.加碼.預留加碼現金_包含在上限內, page.reserve);
@@ -108,34 +108,18 @@ test("COMEX: an official daily close is not overwritten by older minute quotes f
   `), "false/4200,false/4200,true/4210,true/4170,false/4170,2026-07-02");
 });
 
-test("TBB passbook: Worker quote replaces the built price only when listed later; a new day keeps yesterday as the reference", () => {
-  const run = sandbox();
-  assert.equal(run(`
-    const built = () => ({code:"TBBGOLD", latest:{trading_date:"2026-12-11", close:3928, prev_close:4035, is_realtime:false, quote_time:null},
-      passbook_quote:{sell:3928, buy:3884, spread:44, listed_at:"2026-12-11 09:05:00"}});
-    const t = built();
-    const later = applyTbbQuote(t, {close:3907, buy:3863, quote_date:"20261211", quote_time:"10:20:09"}, "2026-12-11", quoteStamp({quote_date:"20261211", quote_time:"10:20:09"}));
-    const sameDay = [t.latest.close, t.latest.prev_close, t.passbook_quote.buy, t.passbook_quote.listed_at].join("|");
-    const older = applyLiveQuote(t, {close:3950, buy:3900, quote_date:"20261211", quote_time:"09:00:00"});
-    const swapped = applyLiveQuote(built(), {close:3900, buy:3950, quote_date:"20261211", quote_time:"11:00:00"});
-    const n = built();
-    const nextDay = applyLiveQuote(n, {close:3990, buy:3945, quote_date:"20261214", quote_time:"09:01:00"});
-    [later, sameDay, older, swapped, nextDay, n.latest.trading_date, n.latest.prev_close].join(",")
-  `), "true,3907|4035|3863|2026-12-11 10:20:09,false,false,true,2026-12-14,3928");
-});
-
 test("cap includes top-up cash: page and Worker split the cap the same way; invested counts top-ups", () => {
   const run = sandbox();
-  const plan = {code:"TBBGOLD", budget:150000, extraCash:30000, extraEach:8000, extraUsed:1, invested:20000, monthly:5000, months:24};
+  const plan = {code:"00635U", budget:150000, extraCash:30000, extraEach:8000, extraUsed:1, invested:20000, monthly:5000, months:24};
   const page = JSON.parse(run(`
-    SITE_DATA.targets = {...SITE_DATA.targets, TBBGOLD:{code:"TBBGOLD", latest:{close:3888, is_realtime:false}, chart:[]}};
+    SITE_DATA.targets = {...SITE_DATA.targets, "00635U":{code:"00635U", latest:{close:40, is_realtime:false}, chart:[]}};
     const a = entryAmounts(${JSON.stringify(plan)}, 130000, 150000);
     JSON.stringify({dcaCap:a.dcaCap, dcaLeft:a.dcaLeft, full:a.fullPeriods, rest:a.remainder, extraLeft:a.extraLeft, actual:a.extraActualEach})
   `));
-  const site = {targets:{TBBGOLD:{display_name:"黃金存摺", latest:{close:3888}}}};
+  const site = {targets:{"00635U":{display_name:"元大S&P黃金", latest:{close:40}}}};
   const worker = calcPositionPlan(site, plan);
-  // 每次加碼 2 公克 × 3,888 = 7,776；定期定額已扣 = 20,000 − 7,776 = 12,224；額度 120,000 − 12,224 = 107,776
-  assert.deepEqual(page, {dcaCap:120000, dcaLeft:107776, full:21, rest:2776, extraLeft:22224, actual:7776});
+  // 每次加碼 200 股 × 40 = 8,000；定期定額已扣 = 20,000 − 8,000 = 12,000；額度 120,000 − 12,000 = 108,000
+  assert.deepEqual(page, {dcaCap:120000, dcaLeft:108000, full:21, rest:3000, extraLeft:22000, actual:8000});
   assert.equal(worker.定期定額.定期定額額度, page.dcaCap);
   assert.equal(worker.定期定額.不超過上限的完整扣款期數, page.full);
   assert.equal(worker.定期定額.剩餘預算, page.rest);
@@ -148,13 +132,13 @@ test("plan guards: months must fit the holding period; monthly × months over th
   assert.equal(run(`[monthsOk({horizon:"1to3", months:"36"}), monthsOk({horizon:"1to3", months:"48"}), monthsOk({horizon:"lt1", months:"12"}),
     monthsOk({horizon:"gt5", months:"59"}), entryAmounts({code:"00635U", horizon:"1to3", months:"48"}, 120000, 120000)].join(",")`),
     "true,false,true,false,");
-  const site = {targets:{TBBGOLD:{display_name:"黃金存摺", latest:{close:3888}}}};
-  const over = calcPositionPlan(site, {code:"TBBGOLD", budget:150000, monthly:5000, months:36, extraCash:40000, horizon:"1to3"});
+  const site = {targets:{"00635U":{display_name:"元大S&P黃金", latest:{close:40}}}};
+  const over = calcPositionPlan(site, {code:"00635U", budget:150000, monthly:5000, months:36, extraCash:40000, horizon:"1to3"});
   assert.match(over.上限檢查_扣款總額, /180000 元，超過黃金上限 150000/);
   assert.equal(over.加碼, undefined);
   assert.equal(run(`JSON.stringify(derivedReserve({horizon:"1to3", monthly:5000, months:36}, 150000))`),
     JSON.stringify({months:36, each:5000, dcaTotal:180000, extraCash:0, over:30000}));
-  const bad = calcPositionPlan(site, {code:"TBBGOLD", budget:150000, months:48, horizon:"1to3"});
+  const bad = calcPositionPlan(site, {code:"00635U", budget:150000, months:48, horizon:"1to3"});
   assert.match(bad.定期定額月數檢查, /12～36/);
   assert.equal(bad.定期定額, "每月扣款金額未填");
 });
@@ -182,19 +166,19 @@ test("old plans: step-3 conditions move into the step-5 review triggers and keep
 
 test("worst-case drops and their reasons are identical on the page and the Worker", () => {
   const run = sandbox();
-  for (const code of ["TBBGOLD", "00635U", "00708L"]) {
+  for (const code of ["GCF", "00635U"]) {
     assert.deepEqual(JSON.parse(run(`JSON.stringify(riskFor("${code}"))`)), WORKER_RISK[code]);
   }
   assert.equal(run("RISK_REF.etfNote"), WORKER_RISK.etfNote);
 });
 
-test("cached quotes replace the build-time price before the first render, but never an older listing", () => {
+test("cached quotes replace the build-time price before the first render, but never a newer build", () => {
   const run = sandbox();
   const out = run(`(() => {
-    const tbb = (listed, close) => ({code: "TBBGOLD", latest: {trading_date: listed.slice(0, 10), close}, passbook_quote: {sell: close, buy: close - 44, listed_at: listed}});
-    localStorage.getItem = () => JSON.stringify({quotes: {TBBGOLD: {close: 3966, buy: 3922, quote_date: "20261214", quote_time: "10:20:09"}}});
-    const load = (target) => { SITE_DATA.targets = {TBBGOLD: target}; applyCachedQuotes(); return target.latest.close; };
-    return [load(tbb("2026-12-11 15:30:00", 3922)), load(tbb("2026-12-14 11:00:00", 3980))].join(",");
+    const etf = (day, close) => ({code: "00635U", latest: {trading_date: day, close, prev_close: 37.34, is_realtime: false, quote_time: null}});
+    localStorage.getItem = () => JSON.stringify({quotes: {"00635U": {close: 38, prev_close: 37.34, quote_date: "20261214", quote_time: "10:20:09", is_realtime: true}}});
+    const load = (target) => { SITE_DATA.targets = {"00635U": target}; applyCachedQuotes(); return target.latest.close; };
+    return [load(etf("2026-12-11", 37.34)), load(etf("2026-12-15", 38.5))].join(",");
   })()`);
-  assert.equal(out, "3966,3980");
+  assert.equal(out, "38,38.5");
 });

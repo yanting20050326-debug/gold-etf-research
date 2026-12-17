@@ -8,7 +8,7 @@ export const PLAN_DRAFT_LIMITS = { maxChars: 300 };
 export const PLAN_ENUMS = {
   purpose: ["preserve", "goal", "swing", "other"],
   horizon: ["lt1", "1to3", "3to5", "gt5"],
-  code: ["TBBGOLD", "00635U", "00708L"],
+  code: ["00635U"],
   reviewEvery: ["month", "quarter", "half"],
 };
 
@@ -35,7 +35,7 @@ export function buildPlanDraftPrompt() {
 - purpose：為什麼買。preserve＝長期保值、分散資產、抗通膨；goal＝為特定目標存錢（退休、教育、買房等）；swing＝想參與金價漲跌、短線價差；other＝其他。
 - horizon：預計持有多久。lt1＝1 年內；1to3＝1～3 年；3to5＝3～5 年（含 5 年）；gt5＝超過 5 年。「五年後要用」算 3to5，「十年」算 gt5。
 - purposeNote：只有提到「具體的目標或用途」才填，用使用者自己的話，30 字內，例如「小孩的教育基金」「退休金」；只說保值、賺價差這類一般理由時填 null（那已經寫在 purpose）。
-- code：買哪一個。黃金存摺、台企銀存摺→TBBGOLD；00635U、元大S&P黃金→00635U；00708L、正2、兩倍槓桿→00708L；只說「ETF」或沒說→null。
+- code：買哪一個。00635U、元大S&P黃金、黃金 ETF→00635U；沒說→null。
 - lossAmount：最多能接受虧多少錢（新台幣元），例如「最多虧 3 萬」→30000。
 - budget：黃金上限，也就是這份計畫最多放多少錢在黃金（「總預算 20 萬」「最多買 20 萬」）。
 - maxLossPct：只有說「最多虧幾 %」或「一成」時才填（一成→10）；說的是金額就填 lossAmount，這裡填 null。

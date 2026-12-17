@@ -80,16 +80,6 @@ TARGET_META = {
         "badge": "商品／避險資產，非股票型ETF",
         "pullback_scale": 1.0,
     },
-    "00708L": {
-        "display_name": "期元大S&P黃金正2",
-        "asset_class": "leveraged_futures_etf",
-        "asset_class_note": (
-            "槓桿期貨型ETF（2倍），追蹤COMEX黃金期貨單日報酬的2倍，僅適合短線操作；"
-            "長期持有會因複利效應偏離原型指數，不建議當作定期定額標的。"
-        ),
-        "badge": "2倍槓桿，僅適合短線",
-        "pullback_scale": 2.0,
-    },
 }
 
 INTL_GOLD_CODE = "GCF"
@@ -99,7 +89,7 @@ INTL_GOLD_META = {
     "asset_class_note": (
         "追蹤COMEX黃金期貨（Yahoo Finance代碼GC=F），不是銀行間即期黃金報價（真正的"
         "XAUUSD）；兩者走勢高度連動、價差通常很小，但不是同一個報價來源。是台灣黃金"
-        "相關標的（00635U、00708L、銀行黃金存摺）的共同定價基礎，本身無法在台灣交易所"
+        "黃金 ETF（例如 00635U）的定價基礎，本身無法在台灣交易所"
         "直接買賣。"
     ),
     "badge": "COMEX期貨報價，非台股標的",
@@ -810,8 +800,6 @@ def main() -> None:
     )
     intl_gold_realtime = fetch_latest_price("GC=F")
 
-    tbb_series, tbb_quote = resolve_tbb_inputs(_published_target(TBB_CODE))
-
     payload = build_payload(
         twse_bars,
         macro_gold,
@@ -819,8 +807,6 @@ def main() -> None:
         now,
         twse_realtime,
         intl_gold_realtime,
-        tbb_series=tbb_series,
-        tbb_quote=tbb_quote,
         market_drivers=market_drivers,
     )
     payload["targets"].update(stale_targets)
@@ -834,11 +820,6 @@ def main() -> None:
     ) as exc:  # noqa: BLE001 — 回測只是參考資訊，任何失敗都退回已發布結果
         logger.warning("分批紀律回測失敗：{}，沿用已發布結果", exc)
         payload["backtest"] = (published_site_data or {}).get("backtest")
-    if TBB_CODE not in payload["targets"]:
-        # 台企銀這次完全抓不到（歷史也沒有）：沿用已發布的，沒有就先不顯示這個標的。
-        published_tbb = _published_target(TBB_CODE)
-        if published_tbb:
-            payload["targets"][TBB_CODE] = published_tbb
 
     (SITE_DIR / "data").mkdir(parents=True, exist_ok=True)
     (SITE_DIR / "data" / "gold_site.json").write_text(

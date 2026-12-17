@@ -2,7 +2,7 @@
 // 邏輯一對一移植自 src/gold_research/fetch_twse.py 與 fetch_macro.py，
 // 輸出格式與 update_quotes.py 的 live_quotes.json 完全相同。
 
-export const TWSE_CODES = ["00635U", "00708L"];
+export const TWSE_CODES = ["00635U"];
 export const INTL_GOLD_CODE = "GCF";
 export const TBB_GOLD_CODE = "TBBGOLD";
 

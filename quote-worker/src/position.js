@@ -6,17 +6,16 @@
 // ETF 另計費用、換月成本與每日重設的影響，推算方法見 research/risk_by_target.py。
 export const RISK_REF = {
   source: "國際金價 2006～2026 年歷史",
-  etfNote: "兩檔 ETF 在 2015、2017 年才上市，沒經歷過 2011～2015 年的大跌，只看它們自己的紀錄會低估風險，所以用國際金價的長期歷史再加計成本。",
-  TBBGOLD: { y1: 29.1, max: 44.4, why: "存摺牌價跟著國際金價走，沒有期貨換月成本，所以直接用國際金價的歷史最壞跌幅。" },
+  etfNote: "00635U 在 2015 年才上市，沒經歷過 2011～2015 年的大跌，只看它自己的紀錄會低估風險，所以用國際金價的長期歷史再加計成本。",
+  GCF: { y1: 29.1, max: 44.4, why: "國際金價 2006～2026 年真的發生過的最壞跌幅：一年最壞是 2012-11～2013-11，最大跌幅是 2011-08～2015-12（跌了 4 年多）。" },
   "00635U": { y1: 32, max: 54, estimated: true, why: "00635U 追蹤黃金期貨，要付管理費和換月成本，2015 年上市以來平均每年比國際金價少約 3.4%，持有越久差越多。所以把國際金價的一年 29.1%、最大 44.4% 加上這些成本，估為 32%、54%。" },
-  "00708L": { y1: 60, max: 88.8, estimated: true, why: "00708L 每天重設成 2 倍，管理費和換月成本也更重，2017 年上市以來平均每年比「每日 2 倍」少約 9%。算進這些成本，一年最壞約 56～58%，留一點空間用 60%；最大跌幅約 83～87%，用較保守的 88.8%（44.4% × 2）。" },
 };
 
 // 定期定額是計畫主體：客戶自訂每月扣款金額，每月一定執行；扣完定期定額額度就回顧計畫。
 // 黃金上限已包含預留加碼現金：定期定額額度＝上限 − 預留加碼現金；「目前已投入」包含加碼。
 
 // 定期定額＋技術加碼（research/backtest_v6.py）：綜合冷熱分數 ≥ 65（偏冷）時加碼，
-// 次數不限、每次金額由客戶自訂（用到預留現金用完）；兩次至少隔 10 個已確認交易日（黃金存摺以牌價日期計）；加碼現金從上限裡預留，沒用到就留著。
+// 次數不限、每次金額由客戶自訂（用到預留現金用完）；兩次至少隔 10 個已確認交易日；加碼現金從上限裡預留，沒用到就留著。
 // 回測：比「同次數隨機加碼」好（勝率約 61%），但整體報酬與全部定期定額差不多。
 export const EXTRA_RULE = { gapSessions: 10, coldScore: 65 };
 
@@ -34,7 +33,7 @@ export function extraSignal(target, lastExtraDate, used = 0) {
     加碼條件成立: cold && gapOk };
 }
 
-const TRADABLE = ["TBBGOLD", "00635U", "00708L"];
+const TRADABLE = ["00635U"];
 export const HORIZON_MONTHS = { lt1: [1, 12], "1to3": [12, 36], "3to5": [36, 60], gt5: [60, 600] };
 
 const round = (value, digits = 0) => {
@@ -43,7 +42,7 @@ const round = (value, digits = 0) => {
 };
 
 export function riskFor(code) {
-  return RISK_REF[code] ?? RISK_REF.TBBGOLD;
+  return RISK_REF[code] ?? RISK_REF["00635U"];
 }
 
 // 可接受虧損（元）÷ 歷史最壞跌幅 → 黃金上限（兩種情境，取到千元）。
@@ -62,14 +61,14 @@ export function calcPositionPlan(site, args) {
   const code = args?.code;
   const target = site?.targets?.[code];
   if (!target) return { error: `找不到標的 ${code}` };
-  if (!TRADABLE.includes(code)) return { error: "國際金價（COMEX 期貨）無法在台灣直接買賣，請改選台企銀黃金存摺、00635U 或 00708L。" };
+  if (!TRADABLE.includes(code)) return { error: "國際金價（COMEX 期貨）無法在台灣直接買賣，請改用追蹤金價的 00635U 試算。" };
   const lossAmount = positive(args?.lossAmount);
   const budget = positive(args?.budget);
   if (!lossAmount && !budget) return { error: "請提供「最多能接受虧多少錢」或「黃金上限」其中一個（新台幣）。" };
 
   const r = riskFor(code);
   const price = target.latest?.close;
-  const unit = code === "TBBGOLD" ? "公克" : "股";
+  const unit = "股";
   const result = {
     標的: target.display_name,
     代碼: code,
@@ -120,7 +119,7 @@ export function calcPositionPlan(site, args) {
     const remaining = Math.max(0, dcaCap - Math.max(0, invested - extraSpent));
     const full = Math.floor((remaining + 1e-8) / monthly);
     const rest = Math.max(0, remaining - full * monthly);
-    const min = code === "TBBGOLD" ? 3000 : 0;
+    const min = 0;
     const periodInfo = remaining <= 0
       ? { 狀態: "定期定額額度已扣完，請回顧計畫" }
       : monthly < min
@@ -135,18 +134,13 @@ export function calcPositionPlan(site, args) {
       ...(months && !positive(args?.monthly) ? { 定期定額月數: months } : {}),
       每月固定扣款: round(monthly),
       ...periodInfo,
-      // 台企銀黃金存摺：定期定額按金額扣款（每次至少 3,000 元）換算成含小數的公克
-      ...(code === "TBBGOLD" && price > 0
-        ? { 每月約公克: round(monthly / price, 2), ...(monthly < 3000 ? { 低於定期定額最低金額: "台企銀定期定額每次至少 3,000 元" } : {}) }
-        : price > 0
-          ? { 以現價約可買股數_每月: Math.floor(monthly / price) }
-          : {}),
+      ...(price > 0 ? { 以現價約可買股數_每月: Math.floor(monthly / price) } : {}),
     };
   } else {
     result.定期定額 = "每月扣款金額未填";
   }
   if (extraCash > 0) {
-    // 加碼現金從上限裡預留，每次金額客戶自訂、次數不限；單筆下單（存摺整數公克、ETF 股數），附實際金額
+    // 加碼現金從上限裡預留，每次金額客戶自訂、次數不限；單筆下單（換算成股數），附實際金額
     const n = extraN;
     const actual = extraActual;
     const left = Math.max(0, extraCash - extraSpent);
@@ -156,16 +150,11 @@ export function calcPositionPlan(site, args) {
         ? { 每次加碼金額: "未填" }
         : n === null
           ? { 每次加碼約金額: round(extraEach) }
-          : code === "TBBGOLD"
-            ? { 每次加碼公克: n, 每次加碼實際金額: actual }
-            : { 每次加碼股數: n, 每次加碼實際金額: actual }),
-      ...(code === "TBBGOLD" && price > 0 && extraEach > 0 && extraEach < price
-        ? { 每次加碼不足1公克: `設定的每次加碼約 ${round(extraEach)} 元，不到 1 公克；照最低 1 公克加碼會比設定的多` }
-        : {}),
+          : { 每次加碼股數: n, 每次加碼實際金額: actual }),
       已用次數: extraUsed,
       還沒用的加碼現金: round(left),
       ...(actual > 0 ? { 還可以加碼約幾次: Math.floor((left + 1e-8) / actual) } : {}),
-      條件: "綜合冷熱分數 ≥ 65（偏冷）；次數不限，兩次至少隔 10 個已確認交易日（黃金存摺以牌價日期計）；沒用到的現金就留著",
+      條件: "綜合冷熱分數 ≥ 65（偏冷）；次數不限，兩次至少隔 10 個已確認交易日；沒用到的現金就留著",
       說明: "加碼是單筆下單，用上限裡預留的現金，不影響每月定期定額；目前已投入包含加碼",
     };
     const sig = extraSignal(target, args?.lastExtraDate, extraUsed);
@@ -173,7 +162,6 @@ export function calcPositionPlan(site, args) {
   }
   result.提醒 =
     "上限是用歷史最壞跌幅估算，未來可能跌得更深；定期定額每月照常執行，是為了避免全部買在高點，不是為了賺更多。這是依站上紀律的試算，不是買賣建議。" +
-    (code === "TBBGOLD" ? "台企銀黃金存摺：定期定額按金額扣款（每次至少 3,000 元），換算成含小數的公克；手動加碼是單筆買進，須為 1 公克的整數倍。以銀行公告為準。" : "") +
-    (code === "00708L" ? "00708L 是 2 倍槓桿、每日重設，長期持有會偏離金價。" : "");
+    "";
   return result;
 }
