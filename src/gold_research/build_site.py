@@ -815,6 +815,8 @@ def main() -> None:
     )
     intl_gold_realtime = fetch_latest_price("GC=F")
 
+    tbb_series, tbb_quote = resolve_tbb_inputs(_published_target(TBB_CODE))
+
     payload = build_payload(
         twse_bars,
         macro_gold,
@@ -822,6 +824,8 @@ def main() -> None:
         now,
         twse_realtime,
         intl_gold_realtime,
+        tbb_series=tbb_series,
+        tbb_quote=tbb_quote,
         market_drivers=market_drivers,
     )
     for code, stale in stale_targets.items():
@@ -837,6 +841,11 @@ def main() -> None:
     ) as exc:  # noqa: BLE001 — 回測只是參考資訊，任何失敗都退回已發布結果
         logger.warning("分批紀律回測失敗：{}，沿用已發布結果", exc)
         payload["backtest"] = (published_site_data or {}).get("backtest")
+    if TBB_CODE not in payload["targets"]:
+        # 台企銀這次完全抓不到（歷史也沒有）：沿用已發布的，沒有就先不顯示這個標的。
+        published_tbb = _published_target(TBB_CODE)
+        if published_tbb:
+            payload["targets"][TBB_CODE] = published_tbb
 
     (SITE_DIR / "data").mkdir(parents=True, exist_ok=True)
     (SITE_DIR / "data" / "gold_site.json").write_text(

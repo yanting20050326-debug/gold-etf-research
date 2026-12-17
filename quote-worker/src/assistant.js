@@ -173,7 +173,7 @@ export const TOOL_DECLARATIONS = [
     description: "檢查依站上紀律現在適不適合加碼：RSI14 ≤ 40、MACD 柱狀體比前一天高、近期波動放大，三個條件逐項列出。使用者問現在能不能買、適不適合加碼時呼叫。",
     parameters: {
       type: "object",
-      properties: { code: { type: "string", description: "標的代碼，預設 00635U。" } },
+      properties: { code: { type: "string", description: "標的代碼：00635U（預設）、GCF（國際金價）或 TBBGOLD（台企銀黃金存摺）。" } },
     },
   },
   {
@@ -191,7 +191,7 @@ export const TOOL_DECLARATIONS = [
 
 // 現在適不適合加碼：程式檢查三個條件，模型只負責講。
 export function checkAddSignal(site, args = {}) {
-  const code = args.code === "GCF" ? "GCF" : "00635U";
+  const code = ["GCF", "TBBGOLD"].includes(args.code) ? args.code : "00635U";
   const target = site?.targets?.[code];
   if (!target) return { error: `找不到標的 ${code}` };
   const cond = addConditions(target);
@@ -206,6 +206,7 @@ export function checkAddSignal(site, args = {}) {
     ...(Number.isFinite(ma20) ? { 出場參考: `漲回 20 日均線約 ${round(ma20, 2)} 附近，或跌 5% 停損，最多抱 20 個交易日` } : {}),
     其他規則: "兩次加碼至少隔 10 個交易日；加碼用購買計畫裡預留的現金",
     ...(code === "GCF" ? { 提醒: "國際金價本身無法在台灣直接買賣，實際加碼請看 00635U" } : {}),
+    ...(code === "TBBGOLD" ? { 提醒: "存摺用每日賣出牌價計算，沒有單獨回測；進出一趟要付買賣價差（約 1% 上下），比 00635U 的交易成本高，短線獲利可能被價差吃掉" } : {}),
     回測說明: ADD_BACKTEST_NOTE,
   };
 }
@@ -402,7 +403,7 @@ export function planToolRun(messages, focusCode, site) {
   }
   const wantsAdd = /加碼|適合買|可以買|能買|該買|進場|買點|現在.{0,4}買/.test(last);
   if (wantsAdd && !(wantsPlan && latestFirst(parseAmount))) {
-    const args = { code: /國際金價|COMEX|GCF/i.test(last) ? "GCF" : "00635U" };
+    const args = { code: /存摺|台企|TBB/i.test(last) ? "TBBGOLD" : /國際金價|COMEX|GCF/i.test(last) ? "GCF" : "00635U" };
     return { name: "check_add_signal", args, result: checkAddSignal(site, args) };
   }
   if (wantsPlan) {

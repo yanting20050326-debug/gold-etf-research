@@ -398,6 +398,7 @@ const SITE_DATA = __DATA__;
 const SHORT_NAMES = {
   GCF: "國際金價 COMEX",
   "00635U": "元大S&P黃金",
+  TBBGOLD: "台企銀黃金存摺",
 };
 
 // 黃金購買紀律 v3（docs/分批紀律_v2_設計稿.md）：先決定上限、再選進場方式、定期檢視。
@@ -542,7 +543,7 @@ function shortName(target) {
 }
 
 // 固定順序：國際金價是 00635U 的定價基礎，放最前面。
-const TARGET_ORDER = ["GCF", "00635U"];
+const TARGET_ORDER = ["GCF", "00635U", "TBBGOLD"];
 function orderedCodes() {
   const rank = (code) => (TARGET_ORDER.indexOf(code) < 0 ? 99 : TARGET_ORDER.indexOf(code));
   return Object.keys(SITE_DATA.targets).sort((a, b) => rank(a) - rank(b));
@@ -598,6 +599,11 @@ function changeNode(info) {
 
 function quoteLine(target) {
   const line = el("p", { className: "quote-line" });
+  if (target.passbook_quote) {
+    line.appendChild(document.createTextNode(
+      "本行賣出價（你向銀行買進的價格）　掛牌時間 " + target.passbook_quote.listed_at + "，銀行牌價非即時行情"));
+    return line;
+  }
   if (target.latest.is_realtime) {
     const observed = quoteStamp(target.latest);
     const age = Date.now() - observed;
@@ -632,27 +638,7 @@ function renderTargetTabs() {
     btn.addEventListener("click", () => renderTarget(code));
     bar.appendChild(btn);
   });
-  const bank = renderBankRef();
-  if (bank) bar.appendChild(bank);
   updateTabActiveState();
-}
-
-// 台企銀黃金存摺牌價：只當國內銀行金價參考，不是可點選的分析標的，也不進加碼條件或購買計畫。
-// 銀行營業時間內一天掛牌多次；Worker 每次輪詢帶回最新一筆。
-let bankQuote = null;
-function renderBankRef() {
-  const q = bankQuote;
-  if (!q || !(q.close > 0) || !/^\d{8}$/.test(q.quote_date || "")) return null;
-  const card = el("div", { className: "tcard ref" });
-  card.appendChild(el("div", { className: "tcard-name", textContent: "台企銀黃金存摺　參考" }));
-  const row = el("div", { className: "tcard-row" });
-  row.appendChild(el("span", { className: "tcard-price", textContent: q.close.toLocaleString("en-US") }));
-  row.appendChild(el("span", { className: "ref-unit", textContent: "元／公克（賣出）" }));
-  card.appendChild(row);
-  const day = q.quote_date.slice(4, 6) + "/" + q.quote_date.slice(6, 8);
-  card.appendChild(el("span", { className: "ref-note", textContent:
-    "買進 " + Number(q.buy).toLocaleString("en-US") + "｜" + day + " " + String(q.quote_time).slice(0, 5) + " 掛牌" }));
-  return card;
 }
 
 function updateTabActiveState() {
@@ -766,6 +752,19 @@ function renderCapSection(target) {
       wrap.appendChild(el("p", { className: "note", textContent: "（你的計畫標的是 " + (SHORT_NAMES[st.plan.code] || st.plan.code) + "）" }));
     }
     wrap.appendChild(el("a", { className: "cap-cta", href: "#plan", textContent: "修改我的計畫 →" }));
+  }
+  if (target.passbook_quote) {
+    const pq = target.passbook_quote;
+    const quoteFacts = el("div", { className: "facts" });
+    const buyBox = el("div", { className: "fact" });
+    buyBox.appendChild(el("b", { textContent: fmtPrice(pq.buy, target) }));
+    buyBox.appendChild(el("span", { textContent: "本行買進價（你賣回銀行拿到的）" }));
+    quoteFacts.appendChild(buyBox);
+    const spreadBox = el("div", { className: "fact" });
+    spreadBox.appendChild(el("b", { textContent: fmtPrice(pq.spread, target) + " 元（" + ((pq.spread / pq.sell) * 100).toFixed(1) + "%）" }));
+    spreadBox.appendChild(el("span", { textContent: "買賣價差＝進出一趟的成本" }));
+    quoteFacts.appendChild(spreadBox);
+    wrap.appendChild(quoteFacts);
   }
   const ps = target.indicators.pullback_stage;
   if (ps) {
@@ -1095,6 +1094,13 @@ function renderAddCheck(target) {
     card.appendChild(el("p", { className: "note", textContent: "出場參考（短線）：漲回 20 日均線約 " + fmtPrice(ma, target) + " 附近，或買進後跌 5% 停損，最多抱 20 個交易日。" }));
   }
   card.appendChild(el("p", { className: "note", textContent: "以最近確認收盤價計算；兩次加碼至少隔 10 個交易日。" + ADD_SIGNAL_CAVEAT }));
+  if (target.code === "TBBGOLD") {
+    const pq = target.passbook_quote;
+    const spread = pq && pq.sell > 0 ? "，目前約 " + ((pq.spread / pq.sell) * 100).toFixed(1) + "%" : "";
+    card.appendChild(el("p", { className: "note", textContent:
+      "存摺用每日賣出牌價計算。回測只做了國際金價與 00635U，存摺沒有單獨回測；存摺進出一趟要付買賣價差" + spread +
+      "，比 00635U 的交易成本（約 0.4%）高，短線賺的可能被價差吃掉。" }));
+  }
   return card;
 }
 
@@ -2327,6 +2333,7 @@ const latestOverlay = Object.create(null);
 function applyLiveQuote(target, quote) {
   const time = quoteStamp(quote);
   if (!target || !Number.isFinite(time) || !Number.isFinite(quote.close) || quote.close <= 0) return false;
+  if (target.code === "TBBGOLD") return applyTbbQuote(target, quote, quoteLabelTime(quote).slice(0, 10), time);
   // COMEX 一個交易日會跨到台北隔天清晨，要換算成交易日才能和日線比較（與 build_site.comex_session_date 同一套規則）。
   const day = target.code === "GCF" ? comexSessionDate(time) : quoteLabelTime(quote).slice(0, 10);
   if (!day || day < target.latest.trading_date) return false;
@@ -2344,6 +2351,21 @@ function applyLiveQuote(target, quote) {
   }
   Object.assign(target.latest, {close: quote.close, quote_time: quote.quote_time, quote_date: quote.quote_date || null,
     is_realtime: true, live_day: day, prev_close: Number.isFinite(prev) && prev > 0 ? prev : null});
+  return true;
+}
+
+// 台企銀牌價由 Worker 直接向銀行抓（不必等 GitHub 建站）。銀行一天掛牌數次，
+// 只接受比畫面上掛牌時間更新的牌價；換日時，原本的牌價變成「前一個交易日」用來算漲跌。
+// 指標仍以建站時的每日牌價計算，不會跟著盤中牌價重算。
+function applyTbbQuote(target, quote, day, time) {
+  if (!(quote.buy > 0) || quote.buy > quote.close || !day) return false;
+  const listed = target.passbook_quote?.listed_at;
+  const shown = /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/.test(listed || "") ? Date.parse(listed.replace(" ", "T") + "+08:00") : NaN;
+  if (Number.isFinite(shown) && time <= shown) return false;
+  const prev = day > target.latest.trading_date ? target.latest.close : target.latest.prev_close;
+  Object.assign(target.latest, { trading_date: day, close: quote.close, quote_time: quote.quote_time, quote_date: quote.quote_date,
+    is_realtime: true, prev_close: Number.isFinite(prev) && prev > 0 ? prev : null });
+  target.passbook_quote = { sell: quote.close, buy: quote.buy, spread: quote.close - quote.buy, listed_at: day + " " + quote.quote_time };
   return true;
 }
 
@@ -2398,7 +2420,6 @@ function applyCachedQuotes() {
     for (const [code, quote] of Object.entries(cached?.quotes || {})) {
       if (applyLiveQuote(SITE_DATA.targets[code], quote)) latestOverlay[code] = quote;
     }
-    if (cached?.quotes?.TBBGOLD) bankQuote = cached.quotes.TBBGOLD;
   } catch { /* 沒有快取或瀏覽器不給用：照常等即時報價 */ }
 }
 function saveCachedQuotes(fresh) {
@@ -2422,7 +2443,6 @@ function refreshLiveQuotes() {
           const target = SITE_DATA.targets[code];
           if (applyLiveQuote(target, fresh.quotes[code])) latestOverlay[code] = fresh.quotes[code];
         });
-        if (fresh.quotes.TBBGOLD) bankQuote = fresh.quotes.TBBGOLD;
         saveCachedQuotes(fresh.quotes);
       }
       // 就算這次沒有任何標的的報價值真的變，查核時間本身也是新的，
